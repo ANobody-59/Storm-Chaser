@@ -29,7 +29,9 @@ local CONFIG = {
     vehicle_push = 1.6,        -- m/s^2 of sideways wind push at full intensity (moving vehicles only)
     vehicle_push_min_speed = 4, -- below this (m/s) a vehicle's tyres hold: no wind push at all
     foot_slow = 0.55,          -- on foot your walk/run slows to this in the eye wall (no pushing)
-    knockdown_cooldown = 14,   -- at least this many seconds between knockdowns on foot
+    knockdown_cooldown = 14,   -- at least this many seconds between ANY two knockdowns of the player
+    getup_s = 3,               -- and you must have been back on your feet this long first
+    knockdown_up = 0.6,        -- m/s upward in a player knockdown (a shove over, not a launch)
     gust_every = { 6, 14 },    -- seconds between big gusts in the eye wall
     gust_length = 1.4,         -- seconds a big gust lasts
     gust_kick_vehicle = 5.5,   -- m/s sideways kick to a vehicle at a gust's peak
@@ -53,13 +55,22 @@ local CONFIG = {
     lift = 14.0,               -- m/s^2 upward in the funnel (gravity is 9.8)
     max_lift_m = 45,           -- above this the funnel throws things out
     max_grabbed = 24,
+    -- On foot near a tornado: knocked over (shared knockdown cooldown above). Only right
+    -- in the funnel's core do you get one real toss, at most once per toss_cooldown.
+    tornado_toss = true,
+    tornado_toss_core = 0.4,   -- inside this share of the funnel radius
+    tornado_toss_up = 6.0,     -- m/s upward for that one toss
+    tornado_toss_cooldown = 60,
 }
 
 local TAG = "storm_danger: "
 local N = vise.native.call
 
 local HAND_SHAKE = 0xEC6AA82D - 0x100000000 -- joaat("HAND_SHAKE") as a signed i32
-local RAGDOLL_EXPLOSION = 0xDD91088F         -- ragdoll type "explosion"
+local RAGDOLL_EXPLOSION = 0xDD91088F         -- ragdoll type "explosion" (NPCs)
+-- The player falls over with a plain ragdoll: "explosion" plays the blast reaction,
+-- which flung the player high into the air on every knockdown.
+local PLAYER_RAGDOLLS = { 0xE7A8CDF1, 0x4349E22B, RAGDOLL_EXPLOSION } -- "script", "relax", fallback
 
 -- ---------------------------------------------------------------------------
 
@@ -193,25 +204,50 @@ end
 -- Knock the player off their feet. 1.0.2.1 replaced SET_PED_TO_RAGDOLL with
 -- PED::_REQUEST_RAGDOLL_FOR_PED, which takes a ragdoll request whose first
 -- field is the ragdoll type; try a request block first, then the bare type.
-local function knock_down(ped: string, wx: number, wy: number): boolean
-    -- 1.0.2.1 replaced SET_PED_TO_RAGDOLL with PED::_REQUEST_RAGDOLL_FOR_PED,
-    -- which takes a pointer to RagdollParams: +0 u32 type, +4 i32 min ms,
-    -- +8 i32 max ms, +0xC i32 mode (VISE docs/re-deep/law-peds-world-1.0.2.1.md).
-    local req = buffer.create(16)
-    buffer.writeu32(req, 0, RAGDOLL_EXPLOSION)
+local function ragdoll_request(ped: string, rtype: number, max_ms: number): boolean
+    -- RagdollParams is bigger than the first 16 bytes (+0x50 explosion param, +0x70
+    -- source entity): hand over a zeroed block that covers all of it.
+    local req = buffer.create(0x90)
+    buffer.writeu32(req, 0, rtype)
     buffer.writei32(req, 4, 1000)
-    buffer.writei32(req, 8, 3000)
+    buffer.writei32(req, 8, max_ms)
     buffer.writei32(req, 12, 0)
     local ok, took = pcall(N, "PED::_REQUEST_RAGDOLL_FOR_PED", "h,buf->b", ped, req)
-    if ok and took == true then
+    return ok and took == true
+end
+
+local player_ragdoll = 1 -- index into PLAYER_RAGDOLLS of the type that works
+local said_ptype = false
+
+local function knock_down(ped: string, wx: number, wy: number, is_player: boolean?): boolean
+    local took = false
+    if is_player then
+        while player_ragdoll <= #PLAYER_RAGDOLLS do
+            took = ragdoll_request(ped, PLAYER_RAGDOLLS[player_ragdoll], 2500)
+            if took then
+                if not said_ptype then
+                    said_ptype = true
+                    vise.log(string.format(TAG .. "player ragdoll type 0x%08X", PLAYER_RAGDOLLS[player_ragdoll]))
+                end
+                break
+            end
+            player_ragdoll += 1
+        end
+        if not took then
+            player_ragdoll = 1
+        end
+    else
+        took = ragdoll_request(ped, RAGDOLL_EXPLOSION, 3000)
+    end
+    if took then
         ragdoll_form = "buf"
     else
-        warn_once("ragdoll", "ragdoll request not taken (" .. tostring(took) .. "); knockdowns are shoves only")
+        warn_once("ragdoll", "ragdoll request not taken; knockdowns are shoves only")
     end
-    -- The shove happens either way: if the ragdoll took, it sends you flying.
-    push(ped, wx * CONFIG.knockdown_kick, wy * CONFIG.knockdown_kick, 2.0)
+    -- One shove (never repeated while down): sideways for the player, a hop for NPCs.
+    push(ped, wx * CONFIG.knockdown_kick, wy * CONFIG.knockdown_kick, if is_player then CONFIG.knockdown_up else 2.0)
     local okr, rag = pcall(N, "PED::IS_PED_RAGDOLL", "h->b", ped)
-    return okr and rag == true
+    return took or (okr and rag == true)
 end
 
 local function lightning_at(x: number, y: number, z: number)
@@ -243,9 +279,20 @@ local grab_diag_t = 0.0
 local grabbed: { Grabbed } = {}
 local grab_t = 0.0
 local lifted_said = false
-local foot_cool = 0.0 -- seconds until the funnel can throw you again on foot
-local knock_cool = 0.0 -- seconds until a gust can knock you down again
+local toss_cool = 0.0 -- seconds until the funnel core can toss you again on foot
+local knock_cool = 0.0 -- seconds until anything can knock you down again (gust, funnel, bolt)
+local stand_t = 0.0 -- seconds you've been on your feet (not ragdolled) since the last fall
 local foot_slowed = false -- we've slowed your walk (put back when the wind drops)
+
+-- Whether the player may be knocked over now: off cooldown and properly back up.
+local function can_knock(): boolean
+    return CONFIG.knockdowns and knock_cool <= 0 and stand_t >= CONFIG.getup_s
+end
+
+local function knocked()
+    knock_cool = CONFIG.knockdown_cooldown
+    stand_t = 0
+end
 
 -- Velocity change around the funnel for something at (x, y, z): inward, around
 -- (counter-clockwise) and up, scaled by how close it is. hold: 1 = full effect.
@@ -321,6 +368,13 @@ end
 -- "any model" did, so only the game's nearby lists are used: yours, plus those of
 -- peds standing near the funnel, which reach parked cars around them.)
 
+-- The player's ped never goes in the grab list (a handle that compares unequal,
+-- e.g. after a character swap, is caught by asking the game).
+local function is_a_player(h: string): boolean
+    local ok, yes = pcall(N, "PED::IS_PED_A_PLAYER", "h->b", h)
+    return not ok or yes ~= false
+end
+
 local function grab_traffic(dt: number, player_veh: string?, pz: number, ped: string)
     -- Twice a second, pick up peds and cars that are inside or right at the funnel.
     grab_t -= dt
@@ -366,7 +420,8 @@ local function grab_traffic(dt: number, player_veh: string?, pz: number, ped: st
                 if #grabbed >= CONFIG.max_grabbed then
                     break
                 end
-                if h ~= player_veh and h ~= ped then
+                local is_player = h == ped or ((list[2] :: boolean) and is_a_player(h))
+                if h ~= player_veh and not is_player then
                     local known = false
                     for _, g in ipairs(grabbed) do
                         if g.h == h then
@@ -398,8 +453,8 @@ local function grab_traffic(dt: number, player_veh: string?, pz: number, ped: st
         local g = grabbed[i]
         g.t += dt
         local okc, x, y, z = pcall(N, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", g.h, true)
-        if not okc or type(x) ~= "number" or g.t > 20 then
-            table.remove(grabbed, i)
+        if not okc or type(x) ~= "number" or g.t > 20 or g.h == ped then
+            table.remove(grabbed, i) -- (never the player, even after a character swap)
         elseif g.is_ped then
             -- Peds: ragdolled, then kicked up and round every 0.8 s while in the funnel
             -- (never every frame: that crashed the game on the player).
@@ -478,28 +533,29 @@ local function tornado_tick(dt: number, ped: string, veh: string?, px: number, p
         end
     else
         -- On foot: never touch your velocity while you're ragdolled (doing that every
-        -- frame crashed the game). Inside the funnel you get thrown once, up and round,
-        -- at most every 5 s; outside it the suction only pulls while you're standing.
-        local okr, rag = pcall(N, "PED::IS_PED_RAGDOLL", "h->b", ped)
-        local ragdolled = okr and rag == true
+        -- frame crashed the game). Near the funnel you get knocked over now and then
+        -- (shared knockdown cooldown, and only once you're back up); only right in the
+        -- core do you get one real toss, at most every tornado_toss_cooldown seconds.
         local ax, ay, _, pd = funnel_push(px, py, pz, ground_z, 0.8, dt)
-        foot_cool = math.max(0, foot_cool - dt)
-        if pd < storm.funnel and not ragdolled and foot_cool <= 0 and CONFIG.knockdowns then
-            foot_cool = 5
+        toss_cool = math.max(0, toss_cool - dt)
+        if pd < storm.funnel * CONFIG.suction_range and can_knock() then
             local tx, ty = -dy / math.max(d, 1), dx / math.max(d, 1)
-            knock_down(ped, tx, ty)
-            if CONFIG.tornado_lift then
-                push(ped, tx * 6, ty * 6, 9)
+            if CONFIG.tornado_toss and CONFIG.tornado_lift and pd < storm.funnel * CONFIG.tornado_toss_core and toss_cool <= 0 then
+                toss_cool = CONFIG.tornado_toss_cooldown
+                knocked()
+                knock_down(ped, tx, ty, true)
+                push(ped, tx * 3, ty * 3, CONFIG.tornado_toss_up)
+                rumble(1500, 1)
+                emit("knockdown", "thrown by the funnel")
+            elseif pd < storm.funnel or rand() < dt * 0.15 then
+                -- In the funnel: over you go. Outside it the suction trips you now and then.
+                knocked()
+                local il = math.max(1e-3, math.sqrt(ax * ax + ay * ay))
+                local kx, ky = if pd < storm.funnel then tx else ax / il, if pd < storm.funnel then ty else ay / il
+                knock_down(ped, kx, ky, true)
+                rumble(900, 1)
+                emit("knockdown", if pd < storm.funnel then "knocked over by the funnel" else "pulled toward the funnel")
             end
-            rumble(1500, 1)
-            emit("knockdown", "thrown by the funnel")
-        elseif not ragdolled and pd < storm.funnel * CONFIG.suction_range and foot_cool <= 0 and rand() < dt * 0.6 then
-            -- Outside the funnel the suction trips you toward it now and then
-            -- (instead of sliding you along the ground).
-            foot_cool = 4
-            local il = math.max(1, math.sqrt(ax * ax + ay * ay))
-            knock_down(ped, ax / il, ay / il)
-            emit("knockdown", "pulled toward the funnel")
         end
     end
 end
@@ -562,6 +618,13 @@ vise.on_tick(function(dt: number)
     local in_vehicle = okv and vise.native.handle_valid(veh)
     local wx, wy = wind_dir(px, py)
     local eye = I >= 0.95
+    -- Time back on your feet since the last fall (no knockdown while down or getting up).
+    local okrg, ragnow = pcall(N, "PED::IS_PED_RAGDOLL", "h->b", ped)
+    if in_vehicle or not (okrg and ragnow == true) then
+        stand_t += dt
+    else
+        stand_t = 0
+    end
 
     -- Big gusts (eye wall; rarer and weaker in the core).
     local gust = 0.0
@@ -611,10 +674,9 @@ vise.on_tick(function(dt: number)
         if gust > 0.85 and not gust_hit_done then
             gust_hit_done = true
             local chance = if eye then CONFIG.knockdown_chance_eye else CONFIG.knockdown_chance_core * I
-            local okr, rag = pcall(N, "PED::IS_PED_RAGDOLL", "h->b", ped)
-            if CONFIG.knockdowns and knock_cool <= 0 and not (okr and rag) and rand() < chance then
-                knock_cool = CONFIG.knockdown_cooldown
-                local fell = knock_down(ped, wx, wy)
+            if can_knock() and rand() < chance then
+                knocked()
+                local fell = knock_down(ped, wx, wy, true)
                 rumble(700, 1)
                 emit("knockdown", if fell then "ragdolled" else "shoved (no ragdoll)")
             end
@@ -651,8 +713,9 @@ vise.on_tick(function(dt: number)
                 local d = 8 + rand() * 7
                 lightning_at(px + math.cos(ang) * d, py + math.sin(ang) * d, pz)
                 rumble(600, 0.8)
-                if not in_vehicle and CONFIG.knockdowns and d < 11 and rand() < 0.5 then
-                    knock_down(ped, math.cos(ang + math.pi), math.sin(ang + math.pi))
+                if not in_vehicle and can_knock() and d < 11 and rand() < 0.5 then
+                    knocked()
+                    knock_down(ped, math.cos(ang + math.pi), math.sin(ang + math.pi), true)
                 end
                 emit("near_miss", string.format("%.0f m", d))
             end

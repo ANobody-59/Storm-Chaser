@@ -140,8 +140,9 @@ end
 type StormState = {
     active: boolean, x: number, y: number, z: number, dist: number,
     zone: string, eye_radius: number, wind: number, intensity: number, tornado: boolean,
+    vx: number, vy: number,
 }
-local storm: StormState = { active = false, x = 0, y = 0, z = 0, dist = 1e9, zone = "", eye_radius = 250, wind = 0, intensity = 0, tornado = false }
+local storm: StormState = { active = false, x = 0, y = 0, z = 0, dist = 1e9, zone = "", eye_radius = 250, wind = 0, intensity = 0, tornado = false, vx = 0, vy = 0 }
 local heard_at = -1e9
 local clock = 0.0
 
@@ -159,6 +160,8 @@ vise.events.on("storm_chaser:state", function(p: any)
     storm.wind = tonumber(p.wind) or 0
     storm.intensity = tonumber(p.intensity) or 0
     storm.tornado = p.tornado == true
+    storm.vx = tonumber(p.vx) or 0
+    storm.vy = tonumber(p.vy) or 0
     heard_at = clock
 end)
 
@@ -515,11 +518,11 @@ vise.log(TAG .. "loaded; waiting for Storm Chaser storms")
 local FX_ASSET = 0xC27BFEA1 -- joaat("core")
 local funnel = {
     on = false,
-    fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number } },
+    fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number, miss: number? } },
     arms = 5, levels = 16, dust = 3, debris = 10, cloud = 10, frame = 0,
     smoke = vise.joaat("veh_engine_smoke_plane"),
     dirt = vise.joaat("veh_air_downwash_dirt"),
-    ground = 0.0, ground_t = 0.0, zbuf = buffer.create(16), nbuf = buffer.create(16),
+    ground = 0.0, ground_goal = 0.0, ground_t = 0.0, cx = 0.0, cy = 0.0, zbuf = buffer.create(16), nbuf = buffer.create(16),
     t = 0.0, said = false, range = 1600, ground_said = "", good = false,
 }
 
@@ -590,22 +593,45 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
         end
         return
     end
-    if not funnel.ready() then
+    -- The asset check only gates starting new effects: once the funnel is up, a
+    -- momentary "not loaded" must not freeze every puff in place for a frame.
+    local can_start = funnel.ready()
+    if not funnel.on and not can_start then
         return
     end
     funnel.t += dt
     funnel.frame += 1
+    -- storm_chaser only sends the storm's centre 4 times a second. Using it raw made
+    -- the whole funnel hop ~3 m every 0.25 s (tornadoes drift 11-13 m/s) and stand
+    -- still in between, which read as a rhythmic pulse. Dead-reckon from the drift
+    -- speed between messages and glide the funnel's own centre after it.
+    local age = math.min(clock - heard_at, 0.5)
+    local tx, ty = storm.x + storm.vx * age, storm.y + storm.vy * age
+    if not funnel.on or (tx - funnel.cx) ^ 2 + (ty - funnel.cy) ^ 2 > 60 * 60 then
+        funnel.cx, funnel.cy = tx, ty
+    else
+        local f = math.min(1, dt * 6)
+        funnel.cx += (tx - funnel.cx) * f
+        funnel.cy += (ty - funnel.cy) * f
+    end
+    local cx, cy = funnel.cx, funnel.cy
     funnel.ground_t -= dt
     if funnel.ground_t <= 0 then
         funnel.ground_t = 1
         -- On a probe miss keep the last real ground height rather than guessing.
-        local g = funnel.ground_at(storm.x, storm.y, if funnel.good then funnel.ground else math.min(pz, storm.z))
+        local g = funnel.ground_at(cx, cy, if funnel.good then funnel.ground_goal else math.min(pz, storm.z))
         -- A sudden jump up is a rooftop under the funnel, not the ground: ignore it.
-        if funnel.on and funnel.good and g > funnel.ground + 15 then
-            g = funnel.ground
+        if funnel.on and funnel.good and g > funnel.ground_goal + 15 then
+            g = funnel.ground_goal
         end
-        funnel.ground = if funnel.on then funnel.ground + (g - funnel.ground) * 0.5 else g
+        funnel.ground_goal = g
+        if not funnel.on then
+            funnel.ground = g
+        end
     end
+    -- Ease toward the probed height every frame (it used to jump half-way once a
+    -- second, bobbing the whole column up and down at 1 Hz).
+    funnel.ground += (funnel.ground_goal - funnel.ground) * math.min(1, dt * 1.5)
     local r0 = storm.eye_radius
     local height = 200 + r0 * 1.5 -- ~270 m for an EF2, ~300 m for an EF4: up into the cloud
     local rb, rt = r0 * 0.08, r0 * 0.6 -- a thin rope at the ground, flaring under the cloud
@@ -635,43 +661,56 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
     local started = 0
     local n = #funnel.fx
     -- Check one effect a frame for having died (cheaper than all of them every frame).
+    -- Only a clear "no" counts, and only twice running: a false "dead" used to start a
+    -- second copy while the first one stayed behind, unmoved and never removed.
+    -- Before restarting, the old handle is stopped and removed so nothing leaks.
     local check = funnel.fx[funnel.frame % n + 1]
     if check.h > 0 then
         local okx, alive = pcall(N, "GRAPHICS::DOES_PARTICLE_FX_LOOPED_EXIST", "i32->b", check.h)
-        if okx and alive ~= true then
-            check.h = 0
+        if okx and (alive == false or alive == 0) then
+            check.miss = (check.miss or 0) + 1
+            if check.miss >= 2 then
+                pcall(N, "GRAPHICS::STOP_PARTICLE_FX_LOOPED", "i32->", check.h)
+                pcall(N, "GRAPHICS::REMOVE_PARTICLE_FX", "i32->", check.h)
+                check.h = 0
+                check.miss = 0
+            end
+        else
+            check.miss = 0
         end
     end
-    for i, e in ipairs(funnel.fx) do
-        -- Running effects are moved on alternate frames (half of them each frame).
-        if e.h <= 0 or (i + funnel.frame) % 2 == 0 then
+    for _, e in ipairs(funnel.fx) do
+        -- Every running effect is moved every frame. (Moving half of them on alternate
+        -- frames left each emitter parked for two frames and then jumping metres at
+        -- the game's ~16-30 fps, so the puffs came out in beating clumps.)
+        do
             local x, y, z, scale
             if e.kind == "dust" then
                 -- dirt spun up right where the rope touches down
                 local a = funnel.t * 2.2 + e.arm * (math.pi * 2 / funnel.dust)
                 local r = rb * 1.5
-                x, y, z = storm.x + math.cos(a) * r, storm.y + math.sin(a) * r, funnel.ground + 0.5
+                x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + 0.5
                 scale = 2 -- small: the dirt effect sprays leaves, and a lot of them
             elseif e.kind == "core" then
                 local share = (e.lv - 1) / (funnel.levels - 1)
                 local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
                 local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
                 local wob = (rb + (rt - rb) * share ^ 2.2) * 0.25
-                x = storm.x + lean + math.cos(funnel.t * 3 + e.lv) * wob
-                y = storm.y + lean2 + math.sin(funnel.t * 3 + e.lv) * wob
+                x = cx + lean + math.cos(funnel.t * 3 + e.lv) * wob
+                y = cy + lean2 + math.sin(funnel.t * 3 + e.lv) * wob
                 z = funnel.ground - 6 + share * (height + 6)
                 scale = 9 + 14 * share ^ 1.2
             elseif e.kind == "debris" then
                 -- a wider, slower debris cloud rolling round the base
                 local a = funnel.t * (1.2 + e.j) + e.arm * (math.pi * 2 / funnel.debris)
                 local r = r0 * (0.12 + 0.2 * e.k + 0.05 * math.sin(funnel.t * 0.7 + e.arm))
-                x, y, z = storm.x + math.cos(a) * r, storm.y + math.sin(a) * r, funnel.ground + 1 + 8 * e.j + 3 * math.sin(funnel.t * 1.1 + e.arm)
+                x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + 1 + 8 * e.j + 3 * math.sin(funnel.t * 1.1 + e.arm)
                 scale = 6 + 4 * e.k
             elseif e.kind == "cloud" then
                 -- the wall cloud: a wide, slowly turning lowering the funnel hangs from
                 local a = funnel.t * 0.12 + e.arm * (math.pi * 2 / funnel.cloud)
                 local r = r0 * (1.6 + 1.8 * e.k)
-                x, y, z = storm.x + math.cos(a) * r, storm.y + math.sin(a) * r, funnel.ground + height - 10 + 25 * e.j
+                x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + height - 10 + 25 * e.j
                 scale = 18 + 8 * e.j
             else
                 local share = (e.lv - 1) / (funnel.levels - 1) -- 0 at the foot, 1 at the top
@@ -682,15 +721,15 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 -- the whole column leans and snakes in an S-curve
                 local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
                 local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
-                x = storm.x + math.cos(a) * ring + lean
-                y = storm.y + math.sin(a) * ring + lean2
+                x = cx + math.cos(a) * ring + lean
+                y = cy + math.sin(a) * ring + lean2
                 -- starts a little below the ground so the rope always meets it
                 local band = (height + 6) / funnel.levels
                 z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.4 + math.sin(funnel.t * 1.3 + e.arm * 2.4 + e.lv) * 3
                 scale = 8 + 12 * share ^ 1.2
             end
             if e.h <= 0 then
-                if started < 10 then -- a few new ones a frame
+                if can_start and started < 10 then -- a few new ones a frame
                     e.h = funnel.start(if e.kind == "dust" then funnel.dirt else funnel.smoke, x, y, z, scale)
                     started += 1
                 end
