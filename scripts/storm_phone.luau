@@ -49,6 +49,21 @@ local KEYS = {
     back = { { "B", "CIRCLE" }, { 0x08, 0x1B } },
 }
 local REPEAT_DELAY, REPEAT_EVERY = 0.35, 0.08
+-- The game's own menu buttons (game menu, script pad, frontend families), the same ones
+-- Chaser HQ's panel reads. The keyboard reaches scripts through these, not as key codes.
+-- They're switched off for the phone while the app is open (a switch-off lasts one frame),
+-- so they're read at the very start of each tick, before this tick switches them off.
+local GAME_BTN: { [string]: { number } } = {
+    up = { 0x911CB09E, 0x0DC15ADD, 0x6319DB71 },
+    down = { 0x4403F97F, 0xB1DA5574, 0x05CA7C52 },
+    left = { 0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4 },
+    right = { 0x65F9EC5B, 0x82A9B758, 0xDEB34313 },
+    accept = { 0x43DBF61F, 0x37933367, 0xC7B5340A },
+    back = { 0x308588E6, 0x22A3B800, 0x156F7119 },
+}
+local game_now: { [string]: boolean } = {}
+local game_was: { [string]: boolean } = {}
+local input_said: { [string]: boolean } = {}
 
 local function log(s: string)
     vise.log(TAG .. s)
@@ -383,20 +398,48 @@ local function open()
     log("opened")
 end
 
+local function read_game_buttons()
+    for name, list in GAME_BTN do
+        local down = false
+        for _, h in list do
+            local ok2, d2 = pcall(N.call, "PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, h)
+            if ok2 and d2 == true then
+                down = true
+                break
+            end
+        end
+        game_was[name] = game_now[name] == true
+        game_now[name] = down
+    end
+end
+
+local function said(source: string)
+    if not input_said[source] then
+        input_said[source] = true
+        log("input works through " .. source)
+    end
+end
+
 local function pressed(name: string, dt: number): boolean
     local spec = KEYS[name]
     local now = clock()
     local fresh = false
+    if game_now[name] and not game_was[name] then
+        fresh = true
+        said("the game's menu buttons")
+    end
     for _, b in spec[1] do
         local ok, yes = pcall(vise.input.pad_just_pressed, b)
         if ok and yes == true then
             fresh = true
+            said("the pad")
         end
     end
     for _, k in spec[2] do
         local ok, yes = pcall(vise.input.just_pressed, k)
         if ok and yes == true then
             fresh = true
+            said("key codes")
         end
     end
     -- The keyboard can also reach us as the virtual pad: one press within 0.12 s counts once.
@@ -413,7 +456,7 @@ local function pressed(name: string, dt: number): boolean
     -- A held up / down repeats, like a menu list.
     local next_at = app.held[name]
     if next_at ~= nil then
-        local down = false
+        local down = game_now[name] == true
         for _, b in spec[1] do
             local ok, yes = pcall(vise.input.pad_is_down, b)
             if ok and yes == true then
@@ -496,6 +539,7 @@ end
 
 -- ---- the tick ---------------------------------------------------------------------------
 local function tick(dt: number)
+    read_game_buttons() -- first: later in this tick they're switched off for the phone
     add_tile()
     if not N.available() then
         if app.open then
@@ -521,6 +565,7 @@ local function tick(dt: number)
     end
     if launched and phone.is_open() then
         open()
+        game_was.accept = true -- the press that opened the app is not a pick
     end
     if not app.open then
         return
