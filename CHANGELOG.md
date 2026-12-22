@@ -1,0 +1,21 @@
+# Changelog
+
+## 1.0.0 (not released yet)
+
+First public release.
+
+- Storms from Tropical Storm to Category 5, with five zones and matching weather.
+- EF2 and EF4 tornadoes, marked `[EXPERIMENTAL]`.
+- Phone filming, Snapmatic-style LIVE overlay with viewers, tips and storm chat
+  (separate chat lines for tornadoes).
+- Footage library; footage sells for real game cash.
+- Chaser HQ panel (F6 or phone tile): live, footage, garage and settings tabs;
+  works on foot and in vehicles.
+- Seven chase vehicles, paid from wallet then bank; Brute Riot in black or
+  olive. Vehicles are delivered by a driver from down the road.
+- Van radar station (F7).
+- Wind, gusts, knockdowns, lightning strikes and debris.
+- Storm sirens at the eye and along the forecast path.
+- People and traffic panic near the eye.
+- Storms steer away from open water.
+- Optional Twitch chat plugin (read-only, anonymous).

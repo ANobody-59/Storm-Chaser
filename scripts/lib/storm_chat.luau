@@ -1,0 +1,371 @@
+--!strict
+-- storm_chat.luau: chat content for the Storm Chaser mod's Snapmatic LIVE stream.
+-- Loaded by storm_chaser.luau with require("storm_chat"). Generated; all text is
+-- original. Messages may hold placeholders that fill() replaces:
+--   {dist}    distance to the storm centre, e.g. "96 m"
+--   {viewers} viewer count text, e.g. "48.3K"
+--   {zone}    zone as a phrase, e.g. "the eye wall"
+--   {place}   a Leonida location (from places)
+--   {user}    another chatter's name
+-- Pools: calm, rain, core, eye, shot, dash, foot, debris, join, tip, ending.
+-- tip holds notes added after a tip ("" = no note).
+
+local Chat = {}
+
+Chat.pools = {
+    calm = {
+        "where's the storm at", "omg where's the storm at lol", "skies looking sus", "yooo skies looking sus xD", "first", "ngl first",
+        "drive faster", "honestly drive faster !!", "that cloud wall tho", "omg that cloud wall tho??", "radar says it's close", "yo radar says it's close",
+        "is this live", "yo is this live fr", "go go go", "ngl go go go :O", "just a little drizzle so far", "dude just a little drizzle so far :O",
+        "the sky out there looks like a bruise", "ok the sky out there looks like a bruise lol", "green sky = bad news", "yooo green sky = bad news", "radar loop looks nasty", "ok radar loop looks nasty",
+        "pressure's dropping fast where I am", "wait pressure's dropping fast where I am fr", "is that the outer band", "ngl is that the outer band xD", "clouds moving way too fast", "nah clouds moving way too fast haha",
+        "calm before the storm vibes", "nah calm before the storm vibes", "you're gonna need more gas", "dude you're gonna need more gas haha", "hydrate before the chaos", "wait hydrate before the chaos :O",
+        "the birds already left", "yooo the birds already left??", "weirdly quiet right now", "nah weirdly quiet right now :O", "everyone at the store buying water lol", "ngl everyone at the store buying water lol lol",
+        "who else got the alert on their phone", "lmao who else got the alert on their phone xD", "the gulls are flying inland, not good", "nah the gulls are flying inland, not good !!", "feels like the air is heavy", "omg feels like the air is heavy??",
+        "wind's picking up a little", "lmao wind's picking up a little", "those clouds are stacked tall", "honestly those clouds are stacked tall", "show us the horizon", "lmao show us the horizon xD",
+        "pan left, I saw a flash", "wait pan left, I saw a flash lol", "that shelf cloud is gorgeous", "ngl that shelf cloud is gorgeous fr", "the storm looks huge on the radar", "man the storm looks huge on the radar",
+        "what category is this one", "lmao what category is this one xD", "is it heading for the coast", "bro is it heading for the coast lol", "are you gonna chase it all night", "ngl are you gonna chase it all night haha",
+        "how far out is it", "lmao how far out is it xD", "we need a map overlay", "ngl we need a map overlay xD", "bring snacks", "man bring snacks lol",
+        "the palm trees are starting to sway", "ok the palm trees are starting to sway??", "traffic looks light, everyone stayed home", "yo traffic looks light, everyone stayed home xD", "hope your tires are good", "wait hope your tires are good xD",
+        "drive safe till it hits", "omg drive safe till it hits??", "weather station says landfall soon", "lmao weather station says landfall soon xD", "I can see it from my balcony too", "bro I can see it from my balcony too !!",
+        "the sunset is so orange right now", "ngl the sunset is so orange right now", "eerie light today", "nah eerie light today lol", "radar nerds assemble", "lol radar nerds assemble :O",
+        "the storm cell is moving fast", "yo the storm cell is moving fast lol", "chase mode activated", "ngl chase mode activated haha", "been waiting all day for this", "nah been waiting all day for this :O",
+        "setting an alarm for when it gets close", "lol setting an alarm for when it gets close :O", "lowkey nervous already", "nah lowkey nervous already xD", "my dog is hiding under the bed", "lol my dog is hiding under the bed",
+        "boarded up my windows this morning", "bruh boarded up my windows this morning xD", "the beach is empty", "ngl the beach is empty lol", "the ocean looks angry from here", "ngl the ocean looks angry from here :O",
+        "I love chase streams", "bro I love chase streams", "you were here last storm too right", "dude you were here last storm too right fr", "how long have you been chasing", "yo how long have you been chasing fr",
+        "first time catching you live", "man first time catching you live fr", "what's your plan when it hits", "honestly what's your plan when it hits??", "stay on the main roads", "lmao stay on the main roads :O",
+        "do you have a backup battery", "omg do you have a backup battery lol", "stream quality looking crispy", "ok stream quality looking crispy", "cloud to cloud lightning way out there", "bro cloud to cloud lightning way out there fr",
+        "faint thunder in your audio", "yooo faint thunder in your audio fr", "those clouds look like they're boiling", "nah those clouds look like they're boiling haha", "clouds are rotating??", "ngl clouds are rotating?? !!",
+        "time to fill the tank", "yo time to fill the tank", "the gas station line is wild today", "nah the gas station line is wild today fr", "I'm watching from work don't tell my boss", "man I'm watching from work don't tell my boss haha",
+        "grabbed popcorn", "nah grabbed popcorn??", "chat is so calm right now", "wait chat is so calm right now fr", "wake me up when it gets wild", "lol wake me up when it gets wild :O",
+        "the waiting is the worst part", "yooo the waiting is the worst part !!", "can you get closer already", "ok can you get closer already fr", "sky is turning purple", "man sky is turning purple??",
+        "that's a mean looking anvil", "omg that's a mean looking anvil xD", "the air smells like rain already", "yo the air smells like rain already", "outer bands soon I bet", "ok outer bands soon I bet",
+        "is the causeway still open", "dude is the causeway still open", "heard they closed some roads", "dude heard they closed some roads", "my power flickered just now", "yo my power flickered just now xD",
+        "everyone stock up on batteries", "lmao everyone stock up on batteries lol", "storm's still {dist} away?? speed up", "watching from {place}, nothing yet here", "{place} gang where you at", "{user} you watching this too?",
+        "{viewers} people waiting for chaos", "sky over {place} looks wild right now", "radar has it heading toward {place}", "{dist} out and I'm already nervous", "hi from {place}!", "{user} said it'd be calm, look at that sky",
+        "how long till {place} gets hit", "{viewers} watching already, insane",
+    },
+    rain = {
+        "rain's coming down hard", "yooo rain's coming down hard", "wipers on max", "ngl wipers on max !!", "you're getting soaked", "ok you're getting soaked :O",
+        "the palms are bending", "ngl the palms are bending !!", "get closer", "ok get closer haha", "streets flooding already", "lmao streets flooding already lol",
+        "my roof is leaking watching this", "nah my roof is leaking watching this :O", "the sound of that rain", "man the sound of that rain fr", "sideways rain already", "ngl sideways rain already :O",
+        "you can barely see the road", "honestly you can barely see the road??", "puddles everywhere", "man puddles everywhere !!", "that's a lot of water", "wait that's a lot of water haha",
+        "the gutters can't keep up", "ok the gutters can't keep up !!", "hydroplaning risk is real", "ok hydroplaning risk is real :O", "your lens is soaked", "nah your lens is soaked :O",
+        "wipe the camera", "yo wipe the camera !!", "rain sounds so relaxing tho", "omg rain sounds so relaxing tho lol", "bands are getting thicker", "honestly bands are getting thicker :O",
+        "visibility is zero", "wait visibility is zero :O", "headlights on!", "ok headlights on! fr", "the drains are overflowing", "nah the drains are overflowing",
+        "that car just sprayed a wave", "bruh that car just sprayed a wave??", "it's raining at my place now too", "lol it's raining at my place now too", "wish I was there honestly", "ngl wish I was there honestly??",
+        "no wish I was NOT there", "wait no wish I was NOT there haha", "those gusts are getting strong", "yo those gusts are getting strong??", "trash cans rolling down the street", "ngl trash cans rolling down the street haha",
+        "umbrella would be useless here", "nah umbrella would be useless here fr", "the water is ankle deep", "yo the water is ankle deep :O", "traffic lights swinging", "bruh traffic lights swinging :O",
+        "the rain just got heavier", "yooo the rain just got heavier xD", "this is the good stuff", "ngl this is the good stuff", "rain bands looking spicy", "yo rain bands looking spicy",
+        "the palm fronds are flying", "bruh the palm fronds are flying :O", "wet camera gang", "omg wet camera gang haha", "ok now it feels like a storm", "lol ok now it feels like a storm haha",
+        "you hear that wind", "yooo you hear that wind xD", "the windshield is a waterfall", "yo the windshield is a waterfall xD", "water on the road is rising", "lmao water on the road is rising !!",
+        "don't drive through that", "dude don't drive through that fr", "turn around don't drown", "lmao turn around don't drown xD", "that's a river now", "honestly that's a river now fr",
+        "the sound design of this stream", "wait the sound design of this stream??", "rain hitting the roof sounds insane", "dude rain hitting the roof sounds insane", "stay away from the flooded lots", "ok stay away from the flooded lots xD",
+        "keep going towards the core", "ok keep going towards the core", "band after band", "dude band after band lol", "it's getting dark fast", "ngl it's getting dark fast haha",
+        "the clouds just opened up", "omg the clouds just opened up xD", "I can hear the thunder rumbling", "nah I can hear the thunder rumbling xD", "the rain is coming in waves", "ngl the rain is coming in waves fr",
+        "street lights flickering", "ok street lights flickering??", "lots of branches down", "yo lots of branches down :O", "nobody else out on the road", "bro nobody else out on the road !!",
+        "you and like two trucks out there", "yo you and like two trucks out there??", "that's a bus stop getting blasted", "lol that's a bus stop getting blasted fr", "I'd be home in a blanket rn", "lmao I'd be home in a blanket rn??",
+        "grey everywhere", "yo grey everywhere xD", "the drizzle phase is over", "yo the drizzle phase is over lol", "raindrops the size of grapes", "omg raindrops the size of grapes haha",
+        "wind keeps shifting", "lol wind keeps shifting xD", "the storm drains are gurgling", "bro the storm drains are gurgling lol", "this rain is personal", "lol this rain is personal xD",
+        "feels like the sky is falling", "honestly feels like the sky is falling??", "hold the camera steady", "yo hold the camera steady lol", "shaky cam is part of the vibe", "bruh shaky cam is part of the vibe??",
+        "keep rolling", "yo keep rolling haha", "it's pouring in {place} too", "{dist} from the core and it's already this bad", "{place} streets are flooding rn", "{user} called it, rain bands hit",
+        "{viewers} watching you get soaked", "the rain just reached {place}", "stay safe out there, love from {place}", "{user} are you seeing this water", "{dist} to go, keep pushing", "raining sideways in {place} right now",
+        "the rain is relentless", "cars are pulling over everywhere", "rain jacket is useless now", "every street is a canal", "you sound like you're in a car wash", "the drops are bouncing off the road",
+    },
+    core = {
+        "LIGHTNING", "bruh LIGHTNING lol", "bro that thunder", "lmao bro that thunder fr", "you're insane", "lmao you're insane fr",
+        "this is the real content", "man this is the real content :O", "stay safe out there", "wait stay safe out there lol", "the wind!!", "honestly the wind!! !!",
+        "power's out at my place", "man power's out at my place lol", "clip that", "ngl clip that", "how is the stream still up", "honestly how is the stream still up",
+        "that thunder rattled my headphones", "wait that thunder rattled my headphones !!", "another flash!!", "yo another flash!!??", "the sky is lit up", "lmao the sky is lit up fr",
+        "so much lightning", "wait so much lightning haha", "count the seconds between flash and boom", "yooo count the seconds between flash and boom !!", "that one was close", "lmao that one was close :O",
+        "you're in the thick of it now", "nah you're in the thick of it now??", "the wind is howling", "bruh the wind is howling !!", "chills", "wait chills fr",
+        "this is why I watch", "honestly this is why I watch haha", "WHAT was that", "yooo WHAT was that !!", "that strike was massive", "omg that strike was massive haha",
+        "I jumped out of my chair", "yooo I jumped out of my chair xD", "my cat ran away from the speaker", "dude my cat ran away from the speaker xD", "the trees are bending sideways", "bro the trees are bending sideways haha",
+        "shingles flying off roofs", "ok shingles flying off roofs fr", "is that a transformer blowing", "nah is that a transformer blowing", "the power lines are swaying", "lol the power lines are swaying??",
+        "green flash = transformer", "yooo green flash = transformer fr", "every 5 seconds another strike", "bro every 5 seconds another strike lol", "nonstop thunder", "ok nonstop thunder !!",
+        "you can feel the pressure", "lmao you can feel the pressure xD", "the core is no joke", "wait the core is no joke :O", "those gusts are brutal", "yooo those gusts are brutal??",
+        "hold onto something", "wait hold onto something??", "you're braver than me", "yo you're braver than me haha", "this is cinema", "honestly this is cinema lol",
+        "peak storm content", "nah peak storm content :O", "goosebumps", "ngl goosebumps :O", "the rain is horizontal now", "lol the rain is horizontal now haha",
+        "everything is shaking", "nah everything is shaking lol", "stop sign spinning", "ngl stop sign spinning", "a whole tree just went down", "ngl a whole tree just went down :O",
+        "debris everywhere", "ok debris everywhere xD", "they should pay you double for this", "ok they should pay you double for this", "news crews wish they had this angle", "ngl news crews wish they had this angle :O",
+        "best chase stream I've seen", "wait best chase stream I've seen lol", "no one else is this close", "lol no one else is this close haha", "the thunder is constant", "ok the thunder is constant fr",
+        "lightning crawling across the sky", "wait lightning crawling across the sky", "spider lightning!!", "bro spider lightning!!", "the sky turned purple", "dude the sky turned purple haha",
+        "ok this is getting scary", "wait ok this is getting scary :O", "is the van holding up", "ok is the van holding up lol", "keep the engine running", "yooo keep the engine running !!",
+        "the lights went out on that whole block", "wait the lights went out on that whole block", "the core is massive", "bruh the core is massive haha", "that boom was felt in my chest", "yooo that boom was felt in my chest",
+        "my windows are rattling and I'm miles away", "man my windows are rattling and I'm miles away fr", "straight up war zone", "bro straight up war zone lol", "how are you still standing", "bro how are you still standing",
+        "the noise is unreal", "lmao the noise is unreal??", "turn your volume up chat", "bro turn your volume up chat xD", "turn your volume DOWN chat", "lmao turn your volume DOWN chat xD",
+        "my ears", "honestly my ears xD", "the camera mic is clipping lol", "bro the camera mic is clipping lol haha", "that was a triple strike", "wait that was a triple strike xD",
+        "lightning hit the water", "honestly lightning hit the water :O", "the sea is going crazy", "ok the sea is going crazy lol", "waves crashing over the wall", "honestly waves crashing over the wall xD",
+        "the gusts are insane", "man the gusts are insane xD", "pray for the palm trees", "lol pray for the palm trees", "the palms are folding in half", "lmao the palms are folding in half haha",
+        "awnings ripped off", "honestly awnings ripped off lol", "a sign just flew past", "lmao a sign just flew past !!", "you're getting pushed by the wind", "omg you're getting pushed by the wind !!",
+        "plant your feet", "omg plant your feet lol", "brace brace brace", "lmao brace brace brace lol", "hold the phone tighter", "lmao hold the phone tighter haha",
+        "we're all holding our breath", "wait we're all holding our breath fr", "this is the scariest stream ever", "wait this is the scariest stream ever", "stay low", "ngl stay low fr",
+        "no way that tree survives", "yooo no way that tree survives haha", "another one!!", "lol another one!! lol", "keep filming", "nah keep filming :O",
+        "this is going viral", "ngl this is going viral", "everyone share the stream", "ngl everyone share the stream :O", "{dist} from the eye and it's already this crazy", "lightning over {place} right now too",
+        "{viewers} watching this madness", "{user} you seeing these strikes??", "power's out across {place}", "the core is heading for {place}", "love from {place}, stay safe", "{dist} to the eye, you're nuts",
+        "{user} I told you it'd get wild", "thunder shook my whole house in {place}",
+    },
+    eye = {
+        "YOU'RE IN THE EYE", "man YOU'RE IN THE EYE haha", "get out of there", "lol get out of there :O", "this is history", "lol this is history",
+        "my mom is watching this", "yo my mom is watching this fr", "absolute madness", "ok absolute madness haha", "NO WAY", "lol NO WAY xD",
+        "the WIND bro", "ngl the WIND bro !!", "this stream is going everywhere", "man this stream is going everywhere :O", "Weazel is gonna pay big for this", "ok Weazel is gonna pay big for this",
+        "the eye wall!!!", "honestly the eye wall!!! !!", "you're actually in it", "bruh you're actually in it !!", "I can't breathe watching this", "yo I can't breathe watching this xD",
+        "this is insane", "dude this is insane !!", "HOLY", "man HOLY lol", "we're witnessing history", "lmao we're witnessing history fr",
+        "you're the craziest chaser alive", "nah you're the craziest chaser alive fr", "EVERYTHING is flying", "nah EVERYTHING is flying :O", "is that a roof", "yooo is that a roof !!",
+        "no one has ever streamed this", "lmao no one has ever streamed this??", "record this forever", "bro record this forever fr", "category 5 energy", "dude category 5 energy lol",
+        "the sound is like a jet engine", "yo the sound is like a jet engine", "freight train noise", "ok freight train noise fr", "you need to find cover", "dude you need to find cover :O",
+        "is your car still there", "yo is your car still there haha", "get behind a wall", "honestly get behind a wall", "the whole street is moving", "yo the whole street is moving !!",
+        "the air is just water", "honestly the air is just water", "you're getting blasted", "yo you're getting blasted lol", "STAY ON YOUR FEET", "wait STAY ON YOUR FEET xD",
+        "the camera is shaking so hard", "bro the camera is shaking so hard haha", "screenshot this moment", "lol screenshot this moment lol", "legend status", "bro legend status !!",
+        "hall of fame chase", "lol hall of fame chase :O", "this is unhinged", "yooo this is unhinged fr", "I'm screaming", "omg I'm screaming haha",
+        "I'm literally shaking", "bro I'm literally shaking fr", "my heart rate is through the roof", "wait my heart rate is through the roof haha", "the clouds are spinning around you", "yooo the clouds are spinning around you !!",
+        "you can see the eye wall rotating", "dude you can see the eye wall rotating fr", "the rotation is unreal", "omg the rotation is unreal??", "winds have to be 150+", "dude winds have to be 150+??",
+        "that's the eye wall right there", "honestly that's the eye wall right there", "look up!!", "bruh look up!! haha", "you can see the sky through the eye??", "yo you can see the sky through the eye?? haha",
+        "the wall of cloud is right there", "honestly the wall of cloud is right there :O", "turn around and look at that", "ok turn around and look at that fr", "your hair is going crazy lol", "lmao your hair is going crazy lol lol",
+        "ok you're actually insane", "honestly ok you're actually insane haha", "respect but also please leave", "yooo respect but also please leave fr", "someone call this person's family", "nah someone call this person's family fr",
+        "I can't look away", "lol I can't look away??", "front page tomorrow", "dude front page tomorrow xD", "the news is gonna use this footage", "bruh the news is gonna use this footage lol",
+        "how is the phone still recording", "yooo how is the phone still recording fr", "get in the van", "man get in the van", "the van is rocking", "yooo the van is rocking fr",
+        "stay away from the windows", "lmao stay away from the windows lol", "glass everywhere", "wait glass everywhere lol", "the roofs are peeling off", "bro the roofs are peeling off :O",
+        "debris is flying past the camera", "bro debris is flying past the camera xD", "that chair just flew by", "ngl that chair just flew by :O", "duck!!", "dude duck!!??",
+        "the noise!!!", "wait the noise!!! !!", "this is a movie", "wait this is a movie haha", "no movie could do this", "wait no movie could do this",
+        "peak of the storm", "yo peak of the storm", "the pressure must be so low", "yooo the pressure must be so low xD", "ears popping just watching", "dude ears popping just watching",
+        "everything is sideways", "bruh everything is sideways :O", "the rain feels like needles", "yo the rain feels like needles", "you can't even see 10 meters", "lmao you can't even see 10 meters :O",
+        "pure white out there", "dude pure white out there !!", "total chaos", "yooo total chaos fr", "keep going we're with you", "ok keep going we're with you xD",
+        "we believe in you", "bruh we believe in you haha", "this is the moment", "omg this is the moment haha", "100k viewers incoming", "honestly 100k viewers incoming !!",
+        "clip it clip it clip it", "honestly clip it clip it clip it", "my house is shaking from the speakers", "omg my house is shaking from the speakers??", "this is the scariest thing I've seen", "honestly this is the scariest thing I've seen haha",
+        "no words", "yooo no words??", "speechless", "honestly speechless !!", "I need a minute", "dude I need a minute :O",
+        "{viewers} people watching you in the eye wall", "{dist} from the dead center, unreal", "{place} is gonna get wrecked", "{user} we're watching history", "love from {place}, please be safe", "{dist} from the center and still filming??",
+        "{viewers} watching, this is going everywhere", "{user} are you seeing this", "the eye is heading to {place}", "everyone in {place} stay inside",
+    },
+    shot = {
+        "CLIPPED", "bro CLIPPED", "THAT STRIKE", "omg THAT STRIKE", "insane shot", "omg insane shot lol",
+        "it almost hit you", "yo it almost hit you", "frame that one", "frame that one lol", "ok that was crazy", "bro ok that was crazy lol",
+        "replay replay replay", "omg replay replay replay lol", "PERFECT SHOT", "ok PERFECT SHOT!!", "perfectly framed", "ok perfectly framed lol",
+        "money shot!!", "ok money shot!!", "that's the thumbnail", "bro that's the thumbnail :O", "print that and hang it", "dude print that and hang it!!",
+        "no way you caught that", "bro no way you caught that", "right in the frame", "right in the frame lol", "cinematic", "omg cinematic :O",
+        "that's going on the news", "bro that's going on the news :O", "I saw that one from my window", "dude I saw that one from my window lol", "how did you time that", "ok how did you time that lol",
+        "best strike of the night", "bro best strike of the night :O", "that one lit up everything", "that one lit up everything lol", "that was a bolt from the heavens", "dude that was a bolt from the heavens :O",
+        "clean strike", "bro clean strike", "SHEESH", "omg SHEESH", "photographer of the year", "ok photographer of the year lol",
+        "wallpaper material", "ok wallpaper material!!", "slow mo that please", "omg slow mo that please :O", "the timing!!", "omg the timing!! lol",
+        "you're a pro", "you're a pro!!", "LET'S GOOO", "yo LET'S GOOO", "the flash blinded me", "dude the flash blinded me :O",
+        "chat did you see that", "chat did you see that!!", "did that hit a pole", "omg did that hit a pole lol", "that branched out everywhere", "omg that branched out everywhere :O",
+        "that was so close", "dude that was so close :O", "bro got lucky", "yo bro got lucky", "skill not luck", "omg skill not luck lol",
+        "WOW", "omg WOW!!", "WOWWW", "ok WOWWW", "the whole sky lit up pink", "omg the whole sky lit up pink!!",
+        "purple lightning!!", "dude purple lightning!! lol", "that's the shot", "bro that's the shot lol",
+    },
+    dash = {
+        "dashcam stream lets go", "yo dashcam stream lets go !!", "eyes on the road", "bro eyes on the road lol", "that van is built different", "yo that van is built different !!",
+        "hold the wheel", "ok hold the wheel lol", "hydroplaning incoming", "yo hydroplaning incoming lol", "the van is a tank", "ok the van is a tank",
+        "both hands on the wheel", "careful both hands on the wheel !!", "dashcam angle is so good", "dashcam angle is so good !!", "drive slow through the water", "bro drive slow through the water lol",
+        "watch the branches", "ok watch the branches lol", "wipers working overtime", "bro wipers working overtime lol", "that puddle was a lake", "careful that puddle was a lake",
+        "you're swerving a bit", "you're swerving a bit lol", "careful at that intersection", "ok careful at that intersection lol", "traffic light is out", "careful traffic light is out",
+        "treat it like a 4 way stop", "careful treat it like a 4 way stop", "van's rocking in the gusts", "ok van's rocking in the gusts !!", "the windshield is a waterfall !!", "defrost on!",
+        "ok defrost on! !!", "your headlights are clutch", "yo your headlights are clutch !!", "nice driving", "ok nice driving lol", "smooth",
+        "ok smooth", "road chase vibes", "yo road chase vibes", "this van has seen things", "yo this van has seen things !!", "the van needs a name",
+        "careful the van needs a name !!", "name the van Thunder", "yo name the van Thunder lol", "name it Big Blue", "careful name it Big Blue", "name it the Gator Wagon",
+        "careful name it the Gator Wagon lol", "name it Brenda", "bro name it Brenda !!", "van ASMR", "ok van ASMR lol", "the engine sound with the rain",
+        "careful the engine sound with the rain lol", "don't stop in the flood", "careful don't stop in the flood !!", "keep moving", "yo keep moving !!", "gas check?",
+        "bro gas check? !!", "mirror check", "careful mirror check !!", "is that a downed line ahead", "is that a downed line ahead lol", "go around that tree",
+        "ok go around that tree lol", "you're the only one driving", "bro you're the only one driving", "police are gonna pull you over lol", "bro police are gonna pull you over lol !!", "everyone else evacuated and you drove IN",
+        "yo everyone else evacuated and you drove IN !!", "dashcam POV is terrifying", "bro dashcam POV is terrifying !!", "the wind is pushing the van", "careful the wind is pushing the van", "the steering must be crazy",
+        "careful the steering must be crazy !!", "that gust moved the whole van", "bro that gust moved the whole van !!", "tires holding up", "yo tires holding up", "you're drifting",
+        "bro you're drifting lol", "drive towards the core", "yo drive towards the core", "turn left at the next road", "yo turn left at the next road", "GPS says go straight",
+        "ok GPS says go straight", "take the causeway", "yo take the causeway !!", "stay off the bridge", "stay off the bridge lol", "drive towards {place}",
+        "{dist} to go, floor it", "the van is heading into {place}", "{user} the van is a beast", "{viewers} riding shotgun", "roads in {place} look flooded", "take the long way around {place}",
+    },
+    foot = {
+        "you're ON FOOT??", "you're ON FOOT?? !!", "get back in the van", "yo get back in the van", "on foot is wild", "yo on foot is wild lol",
+        "respect for walking out there", "dude respect for walking out there", "hold your phone tight", "dude hold your phone tight", "watch your step", "bro watch your step !!",
+        "the wind is gonna knock you over", "man the wind is gonna knock you over lol", "your footsteps in the water lol", "yo your footsteps in the water lol", "you're soaked for sure", "bro you're soaked for sure lol",
+        "lean into the wind", "lean into the wind !!", "careful of the power lines", "careful of the power lines !!", "don't stand near the trees", "dude don't stand near the trees",
+        "stay close to the van", "bro stay close to the van !!", "find a wall to hide behind", "man find a wall to hide behind", "you're walking into it??", "dude you're walking into it?? lol",
+        "the camera is shaking from the wind", "man the camera is shaking from the wind !!", "pure courage", "bro pure courage", "bravest chaser ever", "bravest chaser ever !!",
+        "walking in a hurricane is crazy", "dude walking in a hurricane is crazy !!", "that's commitment", "yo that's commitment", "your clothes are flapping like crazy", "man your clothes are flapping like crazy lol",
+        "hold onto that railing", "dude hold onto that railing lol", "duck if anything flies", "yo duck if anything flies", "eyes up!", "yo eyes up!",
+        "wear a helmet next time", "bro wear a helmet next time", "the rain must sting", "yo the rain must sting !!", "are your shoes full of water", "dude are your shoes full of water",
+        "your hands must be freezing", "dude your hands must be freezing", "so close to the action", "yo so close to the action", "boots on the ground", "boots on the ground !!",
+        "on foot pays off, look at the shot", "yo on foot pays off, look at the shot !!", "stay on the sidewalk", "bro stay on the sidewalk !!", "flooded street on foot is risky", "yo flooded street on foot is risky",
+        "careful the drains are open", "yo careful the drains are open !!", "don't step in that water", "bro don't step in that water !!", "the gusts are knocking signs over", "yo the gusts are knocking signs over lol",
+        "you're tiny compared to that storm", "bro you're tiny compared to that storm lol", "walking cam is so immersive", "walking cam is so immersive lol",
+    },
+    debris = {
+        "DEBRIS", "bro DEBRIS :O", "that bin just flew", "yo that bin just flew !!", "was that a chair", "omg was that a chair lol",
+        "a CONE just flew by", "a CONE just flew by !!", "the parasol is gone", "LOL the parasol is gone", "boxes everywhere", "boxes everywhere lol",
+        "trash bags flying", "LOL trash bags flying", "something hit the wall", "bro something hit the wall lol", "incoming!!", "LOL incoming!! !!",
+        "duck!!!", "yo duck!!! !!", "that cooler flew past you", "omg that cooler flew past you", "the bucket lol", "omg the bucket lol !!",
+        "cardboard tornado", "cardboard tornado :O", "everything is airborne", "LOL everything is airborne", "the street is a wind tunnel", "bro the street is a wind tunnel",
+        "that sign is spinning", "LOL that sign is spinning lol", "watch the flying chairs", "bro watch the flying chairs :O", "lawn chair airlines", "yo lawn chair airlines",
+        "someone's patio is in the sky", "LOL someone's patio is in the sky lol", "a whole bin just rolled past", "LOL a whole bin just rolled past :O", "that was close to your head", "LOL that was close to your head !!",
+        "keep your head down", "bro keep your head down", "stuff is flying everywhere", "LOL stuff is flying everywhere :O", "debris field!!", "LOL debris field!! !!",
+        "the wind picked up everything", "yo the wind picked up everything", "beach umbrella said bye", "omg beach umbrella said bye !!", "that cone has places to be", "that cone has places to be lol",
+        "the trash is going on vacation", "yo the trash is going on vacation :O", "flying garbage arc", "bro flying garbage arc lol", "it's raining chairs", "bro it's raining chairs",
+        "the cooler is going to the keys", "yo the cooler is going to the keys", "yikes", "LOL yikes", "something big flew left", "yo something big flew left lol",
+        "look out behind you", "bro look out behind you", "the air is full of junk", "LOL the air is full of junk !!", "that's dangerous", "omg that's dangerous lol",
+        "stay behind cover", "LOL stay behind cover",
+    },
+    join = {
+        "just got here what did I miss", "who's this", "hi chat", "just joined", "is this real", "found this on the feed",
+        "came from the clips", "my friend sent me this", "wait this is live??", "first time here", "hello from the couch", "hey everyone",
+        "what's going on", "is that a hurricane", "yo what is this", "new here", "how long has this been live", "whoa",
+        "just tuned in", "saw the alert and found this", "the algorithm brought me here", "who's the chaser", "what's the van for", "hi from work",
+        "joining the chase", "here for the lightning", "I heard someone's in the eye wall", "made it!", "late to the party", "checking in",
+        "whats the storm called", "what category", "sub'd", "following", "is it safe there", "hello hello",
+        "hi from {place}", "joining from {place}", "{user} sent me here", "{viewers} watching?? wow", "just got here from {place}", "{user} hey!",
+        "watching from {place}, it's calm here", "wait whats happening", "yo I just woke up to this", "is this the storm from the news", "clicked so fast", "oh it's THIS stream",
+        "back again for another chase", "hi chat hi chaser", "the notification said someone's in a hurricane", "glad I didn't miss it", "pulled up", "my roommate is watching too",
+        "just landed here", "streaming this on the big tv", "hello from the break room", "who let this person chase hurricanes", "found you through a clip", "everyone at my party is watching now",
+        "first storm stream I've seen", "am I too late", "good evening chat", "morning from the other side of the world", "made popcorn and joined",
+    },
+    tip = {
+        "for the gas money", "stay safe", "for the strike", "legend", "", "",
+        "", "", "", "buy the van some tires", "keep going", "hydrate",
+        "great stream", "for your lens cleaner", "coffee money", "from {place}", "be careful", "for the dashcam",
+        "new wipers", "you earned it", "thanks for streaming", "hall of fame", "for the money shot", "drive safe",
+        "respect", "GG", "take a break after", "from a fellow chaser", "for snacks", "more lightning pls",
+        "eye wall fund", "ty for the content", "insane stream", "get a helmet", "bless", "for the van repairs",
+        "stay out of the water", "heck yeah", "keep the camera rolling", "for the fuel", "for the next storm", "{user} told me to",
+        "you're nuts", "love the stream", "new mic fund", "weather nerd approved", "lol", "best chaser in {place}",
+        "for the hot shower after", "towel money", "dry socks fund", "for the umbrella you'll never use", "rain jacket fund", "for the van wash",
+        "stream fuel", "emergency snacks", "keep chasing", "nice shot", "for the next money shot", "sending love",
+        "tiny tip big respect", "from the night shift", "bless the van",
+    },
+    ending = {
+        "it's dying down", "the storm is weakening", "rain's letting up", "that was incredible", "GG storm", "what a ride",
+        "I need a nap after that", "best stream ever", "the sky is clearing", "last few gusts", "it's over?", "the wind dropped a lot",
+        "look at the clouds breaking up", "so much damage out there", "hope everyone's ok", "stay safe going home", "what a chase", "when's the next storm",
+        "same time next storm?", "I'll be back for the next one", "that was unreal", "you survived lol", "the sun is coming back", "rainbow incoming?",
+        "cleanup time", "post the highlights", "Weazel better pay up", "tired just watching", "ty for the stream", "we did it chat",
+        "history made", "the eye passed", "clouds are thinning", "gg wp", "sleep well tonight", "great job",
+        "10/10 chase", "can't wait for the vod", "that was worth staying up for", "that's a wrap", "storm's packing up", "we survived the chase",
+        "ears still ringing", "wind's barely blowing now", "the eye moved on", "drying off time?", "you earned some sleep", "incredible from start to finish",
+        "see you next storm",
+    },
+}
+
+Chat.places = {
+        "Vice City", "the Leonida Keys", "Grassrivers", "Port Gellhorn", "Ambrosia", "Mount Kalaga",
+        "Vice Beach", "Little Cuba", "Southside", "Midtown", "Downtown", "South Beach",
+        "the airport", "the causeway", "the swamp road", "the docks", "the marina", "the boardwalk",
+        "the keys bridge", "the trailer park", "the highway", "the glades", "the pier", "the beach",
+        "the boat ramp", "the canal", "the strip mall", "the motel by the highway", "the gas station", "the old lighthouse",
+        "the mangroves", "the citrus farms", "the fishing camp",
+}
+
+Chat.names = {
+        "vicecitylocal", "keysgirl", "gatorbait99", "swamp_dad", "mangrove_mike", "palmtree_pete",
+        "beachbum305", "neonnights", "sunset_sam", "causeway_carl", "flamingo_fran", "conchshellkid",
+        "citrusqueen", "airboat_al", "lighthouse_lou", "boardwalk_bea", "marina_mo", "tidepool_tina",
+        "grassrivers_ranger", "kalaga_hiker", "gellhorn_guy", "ambrosia_ash", "littlecuba_lu", "southbeach_sofi",
+        "midtown_marco", "keysbridge_kay", "humidity_hank", "sandflea", "pelican_pat", "manatee_mel",
+        "ibis_ivy", "heron_hal", "osprey_oz", "seagull_steve", "crab_shack_cal", "shrimpboat_sal",
+        "fishcamp_fred", "bait_and_tackle", "coconut_carla", "key_lime_kev", "hurricane_hattie", "stormshutter_stu",
+        "barometer_ben", "radar_rita", "isobar_ian", "dewpoint_dee", "cumulus_cam", "nimbus_nate",
+        "stratus_sue", "anvil_andy", "shear_shelby", "vortex_vic", "eyewall_eddie", "pressure_drop",
+        "spaghetti_models", "cone_of_doom", "wx_nerd_88", "stormtrack_tom", "doppler_dan", "mesocyclone_max",
+        "lightning_lena", "thunder_theo", "rainband_rob", "landfall_lucy", "outflow_olly", "squall_line",
+        "gust_front_gabe", "cloudspotter", "wetbulb_wes", "heat_index_hal", "the_forecast_guy", "model_run_mel",
+        "category_cat", "saffir_sam", "wx_watcher", "xX_stormlord_Xx", "noscope_nimbus", "lagspike_lou",
+        "speedrun_steve", "gg_gator", "pixel_palms", "controller_chris", "afk_andy", "respawn_rae",
+        "clutch_carter", "headshot_hurricane", "loot_goblin_lia", "quickscope_quinn", "tryhard_tess", "noob_neptune",
+        "pog_pelican", "frame_drop_fred", "button_masher", "ranked_rain", "lowping_lisa", "main_character_mo",
+        "sidequest_sid", "boss_fight_bo", "save_point_sal", "grandpa_gus", "nana_in_naples", "retired_ron",
+        "condo_carol", "bingo_betty", "early_bird_ed", "shuffleboard_sue", "golfcart_gary", "bridge_club_barb",
+        "porch_rocker", "canasta_queen", "snowbird_stan", "cruise_ship_cathy", "pickleball_pete", "gramma_jo",
+        "papa_hector", "study_break_sara", "dorm_life_dev", "finals_week_fin", "ramen_ronnie", "lecture_skipper",
+        "campus_cat", "thesis_theo", "lab_rat_lee", "cramming_cass", "group_project_gil", "bio_major_bri",
+        "intern_ian", "library_lurker", "night_owl_noa", "coffee_and_clouds", "physics_phil", "big_rig_ray",
+        "diesel_dave", "cb_radio_rick", "longhaul_lana", "night_shift_nick", "forklift_frank", "linemen_lyle",
+        "roofer_rudy", "tow_truck_tim", "delivery_dee", "cabbie_kofi", "dock_worker_dex", "welder_wanda",
+        "pipe_fitter_paz", "mechanic_mia", "utility_ursula", "boat_life_bev", "captain_kip", "first_mate_fay",
+        "reel_em_in_rex", "tarpon_tom", "snook_shooter", "bonefish_bill", "sailor_sky", "anchor_annie",
+        "bilge_pump_bo", "dockhand_dan", "jetski_jess", "fishing_fiona", "marlin_mark", "grouper_greg",
+        "snapper_sue", "gator_aid", "later_gator", "gatorgator", "notagator", "gator_in_my_pool",
+        "alligator_al", "gatorbro", "see_ya_gator", "chompers", "gator_whisperer", "swamp_lizard",
+        "toothy_tony", "bayou_boss", "lil_gator", "vibes_only_val", "its_jade_daily", "glowup_gia",
+        "ringlight_rae", "hashtag_hana", "daily_vlog_dom", "brand_deal_bri", "aesthetic_ally", "sunset_selfies",
+        "outfit_check_oli", "sponsored_sky", "clout_chaser", "linkinbio_lex", "trendy_tara", "vlog_vince",
+        "reel_queen", "just_a_guy", "random_viewer", "lurker_lyn", "chat_mod_maybe", "quiet_quincy",
+        "caps_lock_carl", "typo_tyler", "emoji_less_em", "overthinker", "worried_mom", "proud_dad",
+        "anxious_ant", "calm_cal", "hype_man_hal", "doom_scroller", "night_snacker", "couch_potato",
+        "popcorn_pam", "blanket_burrito", "cozy_kai", "tea_and_thunder", "rain_lover", "storm_baby",
+        "thunder_buddy", "windy_wendy", "drizzle_drew", "puddle_jumper", "soggy_sock", "wet_dog_walt",
+        "umbrella_ella", "raincoat_rae", "galoshes_gil", "cloud9_clara", "sky_watcher_sol", "sunbeam_sunny",
+        "moonlit_mara", "starry_stella", "comet_cole", "aurora_ari", "eclipse_eli", "palm_reader",
+        "coconut_crab", "sea_salt_sal", "beach_glass", "seashell_sid", "salty_sailor", "wave_rider",
+        "surf_check", "bodyboard_bo", "sunburnt_sean", "flip_flop_fae", "sandcastle_sky", "tan_lines",
+        "beach_towel", "cooler_kyle", "lifeguard_luz", "keys_cowboy", "swamp_cowgirl", "airboat_ace",
+        "everglade_eve", "sawgrass_sam", "cypress_cy", "lily_pad_lou", "frog_chorus", "mosquito_magnet",
+        "bug_spray_bob", "humid_hugo", "sweaty_steph", "ac_broke_again", "fan_on_high", "ice_pop_izzy",
+        "no_ac_nate", "vice_vibes", "neon_drive", "pastel_suit", "speedboat_sid", "sunset_strip",
+        "palm_shadow", "ocean_drive_od", "pink_flamingo", "storm_scout_sky", "wet_wipers", "rainy_day_ray",
+        "the_real_wx", "gust_buster", "cloud_bro", "radar_rat", "eye_of_the_ian", "breezy_bree",
+        "hailstone_hal", "flash_flood_flo", "waterlogged", "storm_drain_stan", "puddle_pirate", "thunderclap_tia",
+        "zap_zane", "bolt_boy", "static_stella", "ozone_ozzie", "petrichor_pia", "rumble_rex",
+        "downpour_dot", "torrent_tara", "deluge_dex", "sea_breeze_sly", "trade_winds_tw", "offshore_owen",
+        "onshore_ona", "high_tide_hugh", "low_tide_lia", "king_tide_ken", "riptide_ria", "keys_ferry_kim",
+        "swing_bridge_sb", "drawbridge_dee", "toll_road_tod", "turnpike_terry", "exit_twelve", "mile_marker_mo",
+        "rest_stop_rae", "bodega_cat", "cafecito_cris", "pastelito_pat", "croqueta_king", "guava_gal",
+        "plantain_pal", "mango_mo", "sugarcane_sue", "lizard_on_my_wall", "anole_andy", "iguana_iggy",
+        "palmetto_bug", "heron_hustle", "egret_eve", "spoonbill_sal", "osprey_nest",
+}
+
+Chat.prefix = {
+        "vice", "gator", "leonida", "keys", "swamp", "storm", "palm", "neon", "bayou", "hurri",
+        "tide", "glades", "ocean", "sunset", "mangrove", "thunder", "lightning", "rain", "cloud", "wind",
+        "gust", "squall", "cyclone", "radar", "doppler", "pelican", "flamingo", "manatee", "heron", "ibis",
+        "conch", "citrus", "coconut", "salty", "sandy", "sunny", "humid", "muggy", "stormy", "soggy",
+        "breezy", "misty", "foggy", "drizzle", "monsoon", "beach", "marina", "dock", "reef", "coral",
+        "shell", "wave", "surf", "tarpon", "snook", "grouper", "marlin", "airboat", "jetski", "boardwalk",
+        "causeway", "lighthouse", "porch", "condo", "trailer", "pickup", "diesel", "bigrig", "nightshift", "dayshift",
+        "weather", "forecast", "barometer", "isobar", "anvil", "eyewall", "outer", "rainband", "landfall", "pixel",
+        "retro", "turbo", "mega", "lil", "big", "old", "young", "papa", "mama",
+}
+
+Chat.suffix = {
+        "chaser", "rat", "queen", "dad", "boi", "_fan", "guy", "girl", "wx", "watcher",
+        "lord", "kid", "head", "vibes", "junkie", "nerd", "fanatic", "enjoyer", "hunter", "rider",
+        "runner", "walker", "sitter", "lurker", "gang", "crew", "club", "life", "mode", "moment",
+        "energy", "main", "stan", "bro", "sis", "mom", "pops", "gramps", "nana", "unc",
+        "auntie", "cuz", "pal", "buddy", "homie", "boss", "captain", "chief", "ranger", "scout",
+        "pilot", "driver", "trucker", "fisher", "boater", "surfer", "diver", "sailor", "swimmer", "sleeper",
+        "snacker", "gamer", "player", "streamer", "viewer", "fan_01", "_live", "_tv", "_wx", "_irl",
+        "_official", "_real", "_og", "_jr", "_sr", "_xo", "_lol", "_hq", "_fl", "_vc",
+        "_305", "_99", "_x2",
+}
+
+Chat.nums = {
+        "", "", "", "", "305", "786", "99", "88", "07", "22",
+        "23", "24", "2k", "x2", "_wx", "123", "69x", "1", "2", "3",
+        "4", "5", "7", "11", "13", "21", "42", "77", "101", "404",
+}
+
+-- Replaces {key} placeholders with ctx[key]; unknown keys are left as they are.
+function Chat.fill(msg: string, ctx: { [string]: string }): string
+    local out = string.gsub(msg, "{(%w+)}", function(key: string): string?
+        local v = ctx[key]
+        if v ~= nil then
+            return v
+        end
+        return nil
+    end)
+    return out
+end
+
+local function pick(list: { string }, rand: () -> number): string
+    return list[math.floor(rand() * #list) + 1]
+end
+
+-- A chatter's name: about 40% handcrafted, the rest built from parts
+-- (prefix .. suffix .. number), many thousands of combinations.
+function Chat.name(rand: () -> number): string
+    if rand() < 0.4 then
+        return pick(Chat.names, rand)
+    end
+    local n = pick(Chat.prefix, rand) .. pick(Chat.suffix, rand)
+    if rand() < 0.45 then
+        n ..= pick(Chat.nums, rand)
+    end
+    return n
+end
+
+return Chat

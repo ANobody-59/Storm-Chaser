@@ -1,0 +1,129 @@
+# Storm Chaser
+
+> **THIS MOD IS 100% VIBECODED.** Every line of code and every asset made for it was written
+> by AI (Claude and its subagents), directed and play-tested by A Nobody.
+> (The Barlow fonts are by The Barlow Project Authors.)
+
+A storm-chasing mod for GTA VI single player, built on
+[VISE](https://github.com/letilav0/VISE). Hurricanes and (experimental)
+tornadoes form near you and drift across Leonida. Chase them, film them on your
+phone, stream them live to a chat that reacts to what you're seeing, and sell the
+footage for real in-game cash.
+
+**[Code signing policy](CODE_SIGNING_POLICY.md)** · **[Download the latest release](../../releases/latest)** · **[Changelog](CHANGELOG.md)**
+
+## Features
+
+- **Storms from Tropical Storm to Category 5**, each with five zones (storm
+  edge, outer bands, rain bands, core, eye wall). The weather follows how close
+  you are: clouds, then rain, thunder and lightning, then hurricane conditions.
+- **EF2 and EF4 tornadoes** `[EXPERIMENTAL]`: a particle funnel that lifts and
+  throws cars and people. It works, but it doesn't look as good as it should
+  yet.
+- **Film and stream:** pull out the phone camera to film. A Snapmatic-style LIVE
+  overlay shows viewers, tips and a chat that reacts to the storm. The closer
+  and wilder the shot, the more it's worth, and lightning caught on camera is
+  the money shot.
+- **Get paid:** footage sells for real game cash. Keep clips in your footage
+  library and sell them later, but they lose value over time.
+- **Chaser HQ:** go live, sell footage, buy and pick chase vehicles, and change
+  settings, on foot or while driving.
+- **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
+  (black or olive). A driver brings yours from down the road.
+- **Van radar station:** three monitors with live radar, wind, pressure and
+  the storm's track.
+- **The storm fights back:** wind that slows you and shoves your car, gusts that
+  knock you down, lightning strikes, flying debris.
+- **The city reacts:** storm sirens near the eye and along the forecast path,
+  people who run, cower or get knocked over, and drivers who floor it or swerve.
+- **Twitch chat (optional):** your real Twitch chat in the LIVE overlay. It's
+  read-only, with no login. See [docs/TWITCH.md](docs/TWITCH.md).
+
+## Requirements
+
+- GTA VI build **1.0.2.1**
+- **VISE 0.9.1** with Luau scripting (`vise-luau.asi`)
+- In `vise.ini`, set **`frame_gen_compat = off`**. Without it the mod's
+  overlays don't draw. This turns frame generation off.
+
+## Install
+
+1. Download the latest release and unzip it.
+2. Copy everything in its `scripts` folder into your VISE `scripts` folder.
+   Keep the `lib` and `storm_chaser_assets` folders as they are.
+3. **Optional, for Twitch chat:** copy `plugins\storm_twitch.asi` and
+   `plugins\storm_twitch.ini` into your VISE `plugins` folder, then put your
+   channel name in the ini.
+4. Start the game.
+
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| F9 | Start a storm now, or call off the current one (your footage is sold) |
+| F8 | Call your chase vehicle |
+| F6 | Chaser HQ (also a tile on your phone) |
+| F7 | Show or hide the van radar |
+| Insert / F4 | VISE menu, then the "Storm Chaser" window |
+
+In Chaser HQ, use the D-pad on foot. In a vehicle, use the left stick to move,
+D-pad right to select and Circle (B) to go back.
+
+## Uninstall
+
+Delete these from your VISE folder:
+
+- `scripts\storm_chaser.luau`, `storm_danger.luau`, `storm_debris.luau`,
+  `storm_delivery.luau`, `storm_panic.luau`, `storm_radar.luau`,
+  `storm_sirens.luau`
+- `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
+- `scripts\storm_chaser_assets\` (the whole folder)
+- `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`
+- `scripts\.data\storm_chaser.json` (your saved settings and footage)
+- If you installed Twitch chat: `plugins\storm_twitch.asi` and
+  `plugins\storm_twitch.ini`
+
+You can set `frame_gen_compat` in `vise.ini` back to what it was.
+
+## Known limits
+
+- The phone camera doesn't work in vehicles; the game blocks it. Use the
+  chase vehicle's roof dashcam instead (it pays half rate).
+- The tornado funnel is built from smoke effects, so it looks dark. The game
+  can stutter briefly near it.
+- Tornadoes only pick up parked cars where pedestrians are nearby.
+- Windows or an antivirus may warn about the Twitch plugin until signed builds
+  have built up reputation. The plugin is optional.
+
+## Privacy
+
+The Lua scripts make no network connections. The optional Twitch plugin
+connects only to Twitch's public chat server, for the channel you set, with an
+anonymous read-only login. It sends nothing about you or your game. See
+[docs/TWITCH.md](docs/TWITCH.md#privacy).
+
+## For developers
+
+| Folder | What's there |
+| --- | --- |
+| `scripts/` | The mod: Luau scripts, chat lines, images, sounds, fonts |
+| `twitch-plugin/` | C++ source of the Twitch plugin (CMake, MSVC) |
+| `plugins/` | The plugin's settings file |
+| `tools/` | Python scripts that generated the sounds, icons and chat lines |
+
+Every push is checked by GitHub Actions: every script must compile with the
+Luau compiler and pass VISE's native checker, and the plugin must build.
+Pushing a `v*` tag builds a release zip (see `.github/workflows/build.yml`).
+
+## Credits and licence
+
+- **A Nobody**: creator, designer and tester.
+- **Claude** (Anthropic's AI) and the Claude subagents it ran wrote the code
+  and assets under A Nobody's direction. See [CONTRIBUTORS.md](CONTRIBUTORS.md).
+- Code and assets: MIT licence, see [LICENSE](LICENSE).
+- Barlow fonts by The Barlow Project Authors, SIL Open Font License, see
+  `scripts/storm_chaser_assets/OFL-Barlow.txt`.
+- Built on [VISE](https://github.com/letilav0/VISE) (MIT).
+
+Storm Chaser is a fan-made mod. It isn't affiliated with or endorsed by
+Rockstar Games or Take-Two Interactive. Grand Theft Auto is their trademark.

@@ -1,0 +1,175 @@
+name: Build, check and release
+
+# Every push and pull request:
+#   - checks every Luau script compiles and uses only known natives
+#   - builds the Twitch plugin (storm_twitch.asi)
+# Pushing a tag like v1.0.0 also:
+#   - sends the plugin to SignPath for signing (a maintainer approves each one)
+#   - packs the whole mod, signed plugin included, into a draft GitHub release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VISE_REPO: letilav0/VISE
+  VISE_REF: v0.9.1
+  LUAU_REF: '0.751'
+
+jobs:
+  check-scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get VISE validator and native list (${{ env.VISE_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.VISE_REPO }}
+          ref: ${{ env.VISE_REF }}
+          path: vise
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            profiles
+            docs
+
+      - name: Get Luau compiler (${{ env.LUAU_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: luau-lang/luau
+          ref: ${{ env.LUAU_REF }}
+          path: luau
+          persist-credentials: false
+
+      - name: Build Luau compiler
+        run: |
+          cmake -S luau -B luau/build -DCMAKE_BUILD_TYPE=Release -DLUAU_BUILD_TESTS=OFF
+          cmake --build luau/build --target Luau.Compile.CLI --parallel
+
+      - name: Compile every script
+        run: |
+          set -e
+          for f in scripts/*.luau scripts/lib/*.luau; do
+            luau/build/luau-compile --binary "$f" > /dev/null
+            echo "ok  $f"
+          done
+
+      - name: Check natives with the VISE validator
+        # game_ui and phone_app ship with VISE, so check against VISE's lib too.
+        run: |
+          set -e
+          mkdir -p check/lib
+          cp vise/scripts/lib/*.luau check/lib/
+          cp scripts/*.luau check/
+          cp scripts/lib/*.luau check/lib/
+          python3 vise/scripts/validate-luau-scripts.py $(ls scripts/*.luau | sed 's#^scripts/#check/#') $(ls scripts/lib/*.luau | sed 's#^scripts/#check/#')
+
+  build-plugin:
+    runs-on: windows-2022
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get VISE SDK headers (${{ env.VISE_REF }})
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.VISE_REPO }}
+          ref: ${{ env.VISE_REF }}
+          path: vise
+          persist-credentials: false
+          sparse-checkout: sdk/include
+
+      - name: Check tag matches the version in twitch-plugin/CMakeLists.txt
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          $line = Select-String -Path twitch-plugin/CMakeLists.txt -Pattern 'project\(StormChaserTwitch VERSION ([0-9.]+)'
+          $ver = $line.Matches[0].Groups[1].Value
+          if ($tag -ne $ver) { throw "Tag $tag does not match CMakeLists.txt version $ver" }
+
+      - name: Configure
+        run: cmake -S twitch-plugin -B build -G "Visual Studio 17 2022" -A x64 -DVISE_SDK_INCLUDE_DIR="${{ github.workspace }}/vise/sdk/include"
+
+      - name: Build
+        run: cmake --build build --config Release
+
+      - name: Upload unsigned plugin
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: storm-twitch-unsigned
+          path: build/out/Release/storm_twitch.asi
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check-scripts, build-plugin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Is SignPath set up?
+        id: check
+        env:
+          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "SignPath secrets not set: the release will carry an UNSIGNED plugin."; echo "ready=false" >> "$GITHUB_OUTPUT"; else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Sign the plugin with SignPath
+        if: steps.check.outputs.ready == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: storm-chaser
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: initial
+          github-artifact-id: ${{ needs.build-plugin.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: plugin-out
+
+      - name: Use the unsigned plugin (SignPath not set up yet)
+        if: steps.check.outputs.ready != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: storm-twitch-unsigned
+          path: plugin-out
+
+      - name: Pack the mod
+        run: |
+          set -e
+          PKG="Storm Chaser ${{ github.ref_name }}"
+          mkdir -p "$PKG/scripts" "$PKG/plugins"
+          cp -r scripts/. "$PKG/scripts/"
+          cp plugin-out/storm_twitch.asi plugins/storm_twitch.ini "$PKG/plugins/"
+          cp README.md LICENSE CHANGELOG.md "$PKG/"
+          zip -r "storm-chaser-${{ github.ref_name }}.zip" "$PKG"
+
+      - name: Draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ steps.check.outputs.ready }}
+        run: |
+          NOTE="See CHANGELOG.md."
+          if [ "$SIGNED" = "true" ]; then NOTE="$NOTE Free code signing provided by SignPath.io, certificate by SignPath Foundation."; else NOTE="$NOTE The Twitch plugin in this build is not signed."; fi
+          gh release create "${{ github.ref_name }}" "storm-chaser-${{ github.ref_name }}.zip" \
+            --repo "${{ github.repository }}" --draft --title "Storm Chaser ${{ github.ref_name }}" --notes "$NOTE"
