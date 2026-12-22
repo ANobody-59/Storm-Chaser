@@ -185,5 +185,12 @@ jobs:
 
           The Twitch plugin is optional and not code-signed; its full source is in this repository.
           EOF
-          gh release create "${{ github.ref_name }}" "storm-chaser-${{ github.ref_name }}.zip" \
-            --repo "${{ github.repository }}" --draft --title "Storm Chaser ${{ github.ref_name }}" --notes-file notes.md
+          # If the release was made on GitHub's website (that's what created the tag),
+          # fill it in; otherwise make a draft release.
+          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" "storm-chaser-${{ github.ref_name }}.zip" --clobber --repo "${{ github.repository }}"
+            gh release edit "${{ github.ref_name }}" --notes-file notes.md --repo "${{ github.repository }}"
+          else
+            gh release create "${{ github.ref_name }}" "storm-chaser-${{ github.ref_name }}.zip" \
+              --repo "${{ github.repository }}" --draft --title "Storm Chaser ${{ github.ref_name }}" --notes-file notes.md
+          fi
