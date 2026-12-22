@@ -235,6 +235,8 @@ local storm_opts = {
     -- Language (Chaser HQ > SETTINGS, VISE Menu page): lib/storm_lang.luau. Kept in this
     -- table, not a local of its own (this file is at Luau's 200-local limit).
     lang = require("storm_lang"),
+    -- Viewer bonus from the chaser rank (storm_contracts.luau, "contract_bonus"): 0 .. 0.5.
+    viewer_bonus = 0.0,
 }
 storm_opts.lang.init({ owner = true })
 if storm_opts.GAPS[storm_opts.gap] == nil then
@@ -1814,7 +1816,7 @@ local function stream_tick(dt: number, on_air: boolean, foot: boolean)
 
     local target = 0.0
     if on_air then
-        target = zone_target(zone) * (if foot then 1.3 elseif dashcam then 0.7 else 1.0) * (1 + stream.spike) * (if storm_on then storm_type.viewers else 1)
+        target = zone_target(zone) * (if foot then 1.3 elseif dashcam then 0.7 else 1.0) * (1 + stream.spike) * (if storm_on then storm_type.viewers else 1) * (1 + storm_opts.viewer_bonus)
     end
     stream.spike = math.max(0, stream.spike - dt * 0.05)
     stream_stats.live = stream.live
@@ -2054,6 +2056,11 @@ pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
         go_live()
     elseif cmd == "end_stream" then
         end_stream()
+    elseif cmd == "contract_bonus" then
+        -- storm_contracts.luau: the chaser rank's viewer bonus, and its notices.
+        storm_opts.viewer_bonus = math.clamp(tonumber(p.value) or 0, 0, 0.5)
+    elseif cmd == "contract_toast" then
+        hint(tostring(p.title or ""), tostring(p.body or ""), 6)
     elseif cmd == "toggle_stream" then
         if stream.live then end_stream() else go_live() end
     elseif cmd == "call_vehicle" then

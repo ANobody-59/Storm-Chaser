@@ -11,7 +11,7 @@
 -- (bagelshootingvertigo) and Palmshift (Piixell); phone-kit by dazacode (MIT OR
 -- Apache-2.0, github.com/dazacode/phone-kit) showed it in Luau. This is our own code.
 --
--- Pages: LIVE, STORM, SETTINGS (left / right). Up / down picks a row, A or Enter runs it,
+-- Pages: LIVE, STORM, SETTINGS, CONTRACTS (left / right). Up / down picks a row, A or Enter runs it,
 -- B, Backspace or Esc closes the app. Rows send "storm_chaser:cmd" (storm_chaser.luau), the
 -- same commands as the VISE Menu page, and the pages follow "storm_chaser:state".
 
@@ -89,6 +89,16 @@ vise.events.on("storm_chaser:state", function(p: any)
         st = p
     end
 end)
+-- Weazel News contracts and chaser rank (storm_contracts.luau); nil until it reports.
+local con: any = nil
+vise.events.on("storm_contracts:state", function(p: any)
+    if type(p) == "table" then
+        con = p
+    end
+end)
+local function contract_cmd(name: string, i: number?)
+    pcall(vise.events.emit, "storm_contracts:cmd", { cmd = name, i = i })
+end
 local gear = { on = false, busy = false }
 vise.events.on("storm_gear:state", function(p: any)
     if type(p) == "table" then
@@ -106,7 +116,7 @@ local app = {
 }
 local rt: any = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
 
-local PAGES = { "LIVE", "STORM", "SETTINGS" }
+local PAGES = { "LIVE", "STORM", "SETTINGS", "CONTRACTS" }
 
 local function onoff(v: any): string
     return t(if v == true then "ON" else "OFF")
@@ -145,6 +155,18 @@ local function rows_for(page: number): { Row }
         table.insert(r, { label = t("Call chase vehicle"), act = function() cmd("call_vehicle") end })
         table.insert(r, { label = t("Photo: still hurricane"), act = function() cmd("photo_storm") end })
         table.insert(r, { label = t("Photo: still tornado"), act = function() cmd("photo_tornado") end })
+    elseif page == 4 then
+        -- CONTRACTS: the active job (abandon), then Weazel News' offers (accept).
+        if con ~= nil then
+            if con.active ~= nil then
+                table.insert(r, { label = t("Abandon contract"), value = string.format("%d%%", math.floor((tonumber(con.active.frac) or 0) * 100)),
+                    act = function() contract_cmd("abandon") end })
+            end
+            for i, o in con.offers or {} do
+                local idx = i
+                table.insert(r, { label = tostring(o.short or ""), value = money(o.pay), act = function() contract_cmd("accept", idx) end })
+            end
+        end
     else
         table.insert(r, { label = t("Auto storms"), value = onoff(st.auto), act = function() cmd("toggle_auto") end })
         table.insert(r, { label = t("Time between storms"), value = t(tostring(st.gap_name or "")), act = function() cmd("cycle_gap") end })
@@ -191,6 +213,21 @@ local function card_lines(page: number): { { string } }
                 { t("%d:%02d left", math.floor(left / 60), math.floor(left % 60)), "dim" } }
         end
         return { { t("NO ACTIVE STORMS"), "head" }, { career(), "dim" } }
+    elseif page == 4 then
+        if con == nil then
+            return { { t("CONTRACTS"), "head" }, { t("Needs storm_contracts.luau"), "dim" } }
+        end
+        local head = { t("%s  -  %d rep", tostring(con.rank or ""), math.floor(tonumber(con.rep) or 0)), "head" }
+        local nxt = if con.next_rank ~= nil then t("Next: %s at %d rep", tostring(con.next_rank), math.floor(tonumber(con.next_rep) or 0))
+            else t("Top rank: Legend")
+        local a = con.active
+        if a ~= nil then
+            return { head, { tostring(a.long or ""), "" }, { tostring(a.progress or ""), "" },
+                { t("Pays %s  +%d rep", money(a.pay), math.floor(tonumber(a.rep) or 0)), "dim" } }
+        end
+        local offers = if type(con.offers) == "table" then #con.offers else 0
+        local pick = if offers > 0 then t("Pick a Weazel News job below") else t("No jobs right now - new ones after the next storm")
+        return { head, { pick, "" }, { nxt, "dim" } }
     end
     return { { t("SETTINGS"), "head" }, { Lang.name(Lang.get()), "dim" } }
 end
@@ -235,6 +272,14 @@ local function draw_app()
         end
         if y > 384 then
             break
+        end
+    end
+    -- the active contract's progress bar, under the card's text
+    if app.page == 4 and con ~= nil and con.active ~= nil then
+        local frac = math.clamp(tonumber(con.active.frac) or 0, 0, 1)
+        D.round_rect(52, 390, W - 104, 10, 5, ROW)
+        if frac > 0 then
+            D.round_rect(52, 390, math.max(10, (W - 104) * frac), 10, 5, HOT)
         end
     end
     -- rows

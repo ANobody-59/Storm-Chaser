@@ -7,6 +7,10 @@
   the game's own drawing, so it also shows with frame generation on. Footage and
   Garage still open the full panel (F6). Method credited to phone-kit, vise-trailer
   and Palmshift (see CONTRIBUTORS.md).
+- Weazel News contracts and chaser rank (`storm_contracts.luau`): up to 3 jobs at a
+  time ("film a tornado within 300 m", "reach 15K viewers", ...), taken one at a time
+  from the phone app's new CONTRACTS page. Jobs pay cash and reputation; reputation
+  raises your rank from Rookie to Legend for better-paying jobs and a small viewer bonus.
 
 ## 1.0.0 (2026-12-22)
 
