@@ -57,6 +57,11 @@ local CONFIG = {
     truck_blip_style = 0xD5287ECC,  -- joaat("BLIP_STYLE_PERSONAL_VEHICLE")
     truck_blip_sprite = 0x682549AA, -- joaat("BLIP_CAR")
     truck_blip_color = nil :: number?, -- e.g. 0x96085F9C (COLOR_YELLOW) to override
+    -- The game also puts its own vehicle marker (the sell value / registration card)
+    -- on the chase vehicle, so the map showed two cars. On: the mod looks up the blip
+    -- the game attached to the chase vehicle (only that vehicle) and removes it,
+    -- re-checking every few seconds. Off: leave the game's marker alone.
+    hide_game_truck_blip = true,
 }
 
 -- Chase vehicles you can pick in the Storm Chaser menu (64-bit model hashes from
@@ -890,7 +895,8 @@ local hq_showing = false -- Chaser HQ open (told to the radar so it hides)
 -- The chase vehicle's map marker (pv.tick below). A coordinate blip moved to the
 -- vehicle: BLIP_ADD_FOR_ENTITY makes no blip on 1.0.2.1 (storm_delivery's log), so
 -- it follows the vehicle the way VISE's compat mapMarkerAddForEntity does.
-local pv = { id = nil :: number?, veh = nil :: string?, t = 0.0, check = 0.0, x = 0.0, y = 0.0, z = 0.0 }
+local pv = { id = nil :: number?, veh = nil :: string?, t = 0.0, check = 0.0, x = 0.0, y = 0.0, z = 0.0,
+    gt = 0.0, gtries = 0, goff = false, gseen = false }
 local in_truck = false
 type Order = { phase: string, waited: number, x: number, y: number, z: number, h: number, pre: string?, pre_done: boolean?, name: string, idx: number }
 local order: Order? = nil
@@ -914,6 +920,65 @@ function pv.drop()
         pv.id = nil
     end
     pv.veh = nil
+end
+
+-- The blip the game itself attached to the chase vehicle (its vehicle card marker),
+-- or nil. MAP::GET_BLIP_FROM_ENTITY(entity, i32) -> i32 (docs/natives-verified-1.0.2.1.md;
+-- the second argument's meaning is open, 0 and 1 are tried). Only a blip that sits on
+-- the vehicle (within 25 m) counts, never our own marker, never any other car's.
+function pv.game_blip(v: string, x: number, y: number, z: number): number?
+    for _, filter in { 0, 1 } do
+        local ok, g = pcall(N, "MAP::GET_BLIP_FROM_ENTITY", "h,i32->i32", v, filter)
+        if not ok then
+            pv.goff = true
+            warn_once("gblip_err", "game's chase vehicle marker: lookup failed (" .. tostring(g) .. "), left alone")
+            return nil
+        end
+        if type(g) == "number" and g ~= 0 and g ~= pv.id then
+            local okc, bx, by, bz = pcall(N, "MAP::GET_BLIP_COORDS", "i32->v3", g)
+            if okc and type(bx) == "number" and type(by) == "number" and type(bz) == "number"
+                and (bx - x) ^ 2 + (by - y) ^ 2 + (bz - z) ^ 2 <= 625 then
+                return g
+            end
+            warn_once("gblip_far", string.format("game's chase vehicle marker: blip %d is not on the vehicle, left alone", g))
+        end
+    end
+    return nil
+end
+
+-- Removes the game's own marker from the chase vehicle so only "Chase vehicle" shows.
+-- MAP::REMOVE_BLIP acts only for the game script that made the blip and leaves
+-- others' alone (VISE game_ui.luau), and ticks run under several scripts, so a refusal
+-- is retried on later checks. Every few seconds, since the game may put it back.
+function pv.hide_game(v: string, x: number, y: number, z: number)
+    if not CONFIG.hide_game_truck_blip or pv.goff then
+        return
+    end
+    local g = pv.game_blip(v, x, y, z)
+    if g == nil then
+        if not pv.gseen then
+            warn_once("gblip_none", "game's chase vehicle marker: none found on the vehicle")
+        end
+        return
+    end
+    pv.gseen = true
+    local b = buffer.create(4)
+    buffer.writei32(b, 0, g)
+    local ok, err = pcall(N, "MAP::REMOVE_BLIP", "buf->", b)
+    if not ok then
+        pv.goff = true
+        warn_once("gblip_rm_err", "game's chase vehicle marker: remove failed (" .. tostring(err) .. "), left alone")
+        return
+    end
+    if buffer.readi32(b, 0) == 0 and pv.game_blip(v, x, y, z) ~= g then
+        warn_once("gblip_gone", string.format("game's chase vehicle marker hidden (blip %d removed)", g))
+        pv.gtries = 0
+        return
+    end
+    pv.gtries += 1
+    if pv.gtries == 10 then
+        warn_once("gblip_kept", string.format("game's chase vehicle marker: the game keeps blip %d (remove refused 10 times)", g))
+    end
 end
 
 -- Keeps one marker on the chase vehicle while it exists and you're not in it:
@@ -960,6 +1025,11 @@ function pv.tick(dt: number)
             else
                 pv.drop()
             end
+        end
+        pv.gt -= 0.2
+        if pv.gt <= 0 then
+            pv.gt = 3
+            pcall(pv.hide_game, v, x, y, z)
         end
         return
     end
