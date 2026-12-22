@@ -9,7 +9,7 @@ tested every build in game, crashes included.
 
 ## Claude (Anthropic)
 
-The AI model that wrote most of the code and assets, working with A Nobody in
+The AI model that wrote all of the code and assets, working with A Nobody in
 one long conversation: the storm system, filming and the LIVE overlay, the
 footage library and payouts, Chaser HQ and the menus, the garage, wind and
 debris, the van radar, the tornadoes, the pushing fixes, the round app icon,
