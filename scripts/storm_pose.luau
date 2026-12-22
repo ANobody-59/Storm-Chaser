@@ -82,7 +82,10 @@ do
     end
 end
 local function rebuild_methods()
-    local list: { Method } = { CONFIG.styles[CONFIG.style].m }
+    -- In game only TASK_START_SCENARIO_AT_POSITION starts these scenarios on the player
+    -- (the in-place call is never confirmed), so the chosen style goes "at position" first.
+    local m = CONFIG.styles[CONFIG.style].m
+    local list: { Method } = { { kind = "scenario_at", name = m.name, hash = m.hash }, m }
     for _, m in ipairs(CONFIG.fallbacks) do
         table.insert(list, m)
     end
