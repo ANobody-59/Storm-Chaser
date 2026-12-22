@@ -89,6 +89,13 @@ vise.events.on("storm_chaser:state", function(p: any)
         st = p
     end
 end)
+-- Aftermath jobs (storm_aftermath.luau), ~1 Hz.
+local after: { any } = {}
+vise.events.on("storm_aftermath:jobs", function(p: any)
+    if type(p) == "table" and type(p.jobs) == "table" then
+        after = p.jobs
+    end
+end)
 local gear = { on = false, busy = false }
 vise.events.on("storm_gear:state", function(p: any)
     if type(p) == "table" then
@@ -106,7 +113,7 @@ local app = {
 }
 local rt: any = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
 
-local PAGES = { "LIVE", "STORM", "SETTINGS" }
+local PAGES = { "LIVE", "STORM", "SETTINGS", "AFTERMATH" }
 
 local function onoff(v: any): string
     return t(if v == true then "ON" else "OFF")
@@ -145,6 +152,16 @@ local function rows_for(page: number): { Row }
         table.insert(r, { label = t("Call chase vehicle"), act = function() cmd("call_vehicle") end })
         table.insert(r, { label = t("Photo: still hurricane"), act = function() cmd("photo_storm") end })
         table.insert(r, { label = t("Photo: still tornado"), act = function() cmd("photo_tornado") end })
+    elseif page == 4 then
+        for _, j in after do
+            local d = tonumber(j.dist) or 0
+            local dist = if d >= 1000 then string.format("%.1f km", d / 1000) else string.format("%d m", math.floor(d))
+            local kind = t(if j.kind == "stranded" then "Stranded" else "Supplies")
+            local where = if j.phase == "ride" or j.phase == "drop" then t("Shelter") else dist
+            local id = j.id
+            table.insert(r, { label = kind .. "  " .. where, value = money(j.pay),
+                act = function() pcall(vise.events.emit, "storm_aftermath:cmd", { cmd = "waypoint", id = id }) end })
+        end
     else
         table.insert(r, { label = t("Auto storms"), value = onoff(st.auto), act = function() cmd("toggle_auto") end })
         table.insert(r, { label = t("Time between storms"), value = t(tostring(st.gap_name or "")), act = function() cmd("cycle_gap") end })
@@ -191,6 +208,12 @@ local function card_lines(page: number): { { string } }
                 { t("%d:%02d left", math.floor(left / 60), math.floor(left % 60)), "dim" } }
         end
         return { { t("NO ACTIVE STORMS"), "head" }, { career(), "dim" } }
+    end
+    if page == 4 then
+        if #after == 0 then
+            return { { t("NO AFTERMATH JOBS"), "head" }, { t("Jobs appear when a storm ends"), "dim" } }
+        end
+        return { { t("%d jobs near the storm's path", #after), "head" }, { t("Pick a job to set a waypoint"), "dim" } }
     end
     return { { t("SETTINGS"), "head" }, { Lang.name(Lang.get()), "dim" } }
 end

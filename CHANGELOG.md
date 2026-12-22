@@ -2,6 +2,11 @@
 
 ## Unreleased (1.1)
 
+- Aftermath jobs (`storm_aftermath.luau`): when a storm ends, 2-4 jobs appear near
+  its path. Drive a stranded person to the nearest shelter, or stop your chase
+  vehicle at a supply drop for 10 s. Paid on finish; a goodwill viewer bump while
+  you're live. Listed on a new AFTERMATH page in the Chaser HQ phone app (pick one
+  to set a waypoint). Jobs end when the next storm starts or after 10 minutes.
 - Chaser HQ phone app (`storm_phone.luau`): the phone tile now opens an app drawn
   on Jason or Lucia's real 3D phone screen (LIVE, STORM and SETTINGS pages). It uses
   the game's own drawing, so it also shows with frame generation on. Footage and

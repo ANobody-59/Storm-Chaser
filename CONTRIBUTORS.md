@@ -49,6 +49,7 @@ request. Their work was checked and installed by the main Claude session.
 | Spanish and Portuguese chat | Wrote the Spanish and Brazilian Portuguese viewer chat |
 | French and Italian chat | Wrote the French and Italian viewer chat |
 | German, Polish and Turkish chat | Wrote the German, Polish and Turkish viewer chat |
+| Aftermath jobs | Wrote `storm_aftermath.luau`: stranded-person rides and supply drops after each storm |
 
 ## Thanks
 
