@@ -71,7 +71,7 @@ local CONFIG = {
     -- doesn't influence your wanted level, doors unlocked, alarm off. A vehicle that was
     -- marked as owned earlier (before a reload) has the mark cleared once.
     -- true: the old behaviour (marked as owned, plus stolen/wanted/hotwire cleared).
-    truck_owned_flag = false,
+    truck_owned_flag = true,
 }
 
 -- Chase vehicles you can pick in the Storm Chaser menu (64-bit model hashes from
