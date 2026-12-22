@@ -81,6 +81,8 @@ local CONFIG = {
     walker_max_s = 90,          -- ...or after this long regardless
     keep_model_s = 10,          -- keep the vehicle model requested this long after "arrived"
     blip_text = "Chase vehicle (on the way)",
+    blip_style = 0xD5287ECC,    -- joaat("BLIP_STYLE_PERSONAL_VEHICLE"), as storm_chaser's marker
+    blip_sprite = 0x682549AA,   -- joaat("BLIP_CAR")
 }
 
 local ZERO = string.rep("\0", 16)
@@ -828,9 +830,17 @@ function PH.find(j: any, dt: number, me: string, px: number, py: number, pz: num
         pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", v, true, true)
         make_legal(v)
         call("VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", v, 1)
-        local okb, id, berr = pcall(GameUI.blip, { entity = v, color = vise.joaat("COLOR_YELLOW"), text = CONFIG.blip_text })
+        -- In-transit marker: the same personal-vehicle car icon storm_chaser puts on the
+        -- vehicle once it's yours (removed at hand-over, see finish_arrived). A coordinate
+        -- blip moved with the vehicle (on_tick): BLIP_ADD_FOR_ENTITY makes no blip on 1.0.2.1.
+        local bx, by, bz = pos_of(v)
+        local okb, id, berr = false, nil :: any, "vehicle position unknown" :: any
+        if bx ~= nil then
+            okb, id, berr = pcall(GameUI.blip, { coords = { bx, by, bz }, style = CONFIG.blip_style,
+                sprite = CONFIG.blip_sprite, text = CONFIG.blip_text })
+        end
         if okb and type(id) == "number" then
-            j.blip = id
+            j.blip, j.blip_t = id, 0
         else
             warn_once("blip", "map marker unavailable: " .. tostring(if okb then berr else id))
         end
@@ -1302,6 +1312,20 @@ vise.on_tick(function(dt: number)
     end
     j.t += dt
     j.total += dt
+    -- Move the in-transit marker with the vehicle (5 times a second).
+    if j.blip ~= nil then
+        j.blip_t = (j.blip_t or 0) - dt
+        if j.blip_t <= 0 then
+            j.blip_t = 0.2
+            local bx, by, bz = nil :: number?, 0, 0
+            if exists(j.veh) then
+                bx, by, bz = pos_of(j.veh)
+            end
+            if bx ~= nil then
+                pcall(N, "MAP::SET_BLIP_COORDS", "i32,v3->b", j.blip, bx, by, bz)
+            end
+        end
+    end
     local f = PH[j.phase]
     if f == nil then
         return

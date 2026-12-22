@@ -18,8 +18,8 @@
 -- Earnings: paid into your wallet as real game cash (VISE::_ADD_CASH). If this
 -- VISE can't pay cash, they go into the mod's own Storm Chaser account instead.
 --
--- The truck: strong body, tyres that don't burst, parts that stay on, its own
--- map marker, and a roof dashcam that records the storm at half rate while
+-- The truck: strong body, tyres that don't burst, parts that stay on, a car
+-- marker on the map like your own cars (hidden while you drive it), and a roof dashcam that records the storm at half rate while
 -- you drive it (your phone camera on foot still pays the most).
 
 local GameUI = require("game_ui")
@@ -49,6 +49,14 @@ local CONFIG = {
     money_shot_bonus = 500,
     on_foot_bonus = 1.5,      -- footage on foot pays this much more than from a car
     dashcam_rate = 0.5,       -- the truck's dashcam earns this share of the zone's rate
+    -- The chase vehicle's map marker: the game's own personal-vehicle look, the one
+    -- Jason's and Lucia's cars get (style + sprite pair read off a live personal-vehicle
+    -- blip: VISE scripts/lib/game_ui_icons.luau). Colour: the style's own (nil = keep it).
+    -- If no car shows on the map in game, set the style to 0x1857A152
+    -- (BLIP_STYLE_OBJECTIVE, the style VISE has seen draw) and keep the car sprite.
+    truck_blip_style = 0xD5287ECC,  -- joaat("BLIP_STYLE_PERSONAL_VEHICLE")
+    truck_blip_sprite = 0x682549AA, -- joaat("BLIP_CAR")
+    truck_blip_color = nil :: number?, -- e.g. 0x96085F9C (COLOR_YELLOW) to override
 }
 
 -- Chase vehicles you can pick in the Storm Chaser menu (64-bit model hashes from
@@ -879,7 +887,10 @@ end
 
 local truck: string? = nil
 local hq_showing = false -- Chaser HQ open (told to the radar so it hides)
-local truck_blip: number? = nil
+-- The chase vehicle's map marker (pv.tick below). A coordinate blip moved to the
+-- vehicle: BLIP_ADD_FOR_ENTITY makes no blip on 1.0.2.1 (storm_delivery's log), so
+-- it follows the vehicle the way VISE's compat mapMarkerAddForEntity does.
+local pv = { id = nil :: number?, veh = nil :: string?, t = 0.0, check = 0.0, x = 0.0, y = 0.0, z = 0.0 }
 local in_truck = false
 type Order = { phase: string, waited: number, x: number, y: number, z: number, h: number, pre: string?, pre_done: boolean?, name: string, idx: number }
 local order: Order? = nil
@@ -895,6 +906,79 @@ local function exists(e: string?): boolean
     end
     local ok, yes = pcall(N, "ENTITY::DOES_ENTITY_EXIST", "h->b", e)
     return ok and yes == true
+end
+
+function pv.drop()
+    if pv.id ~= nil then
+        pcall(GameUI.remove_blip, pv.id)
+        pv.id = nil
+    end
+    pv.veh = nil
+end
+
+-- Keeps one marker on the chase vehicle while it exists and you're not in it:
+-- made for the current vehicle (a new delivery or re-adopt makes a new one),
+-- moved with it, gone while you drive it or once the vehicle is gone.
+function pv.tick(dt: number)
+    if in_truck then
+        pv.drop()
+        return
+    end
+    pv.t -= dt
+    if pv.t > 0 then
+        return
+    end
+    pv.t = 0.2
+    local v = truck
+    if v == nil or not exists(v) then
+        pv.drop()
+        return
+    end
+    local ok, x, y, z = pcall(N, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", v, true)
+    if not ok or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        return
+    end
+    if pv.id ~= nil and pv.veh ~= v then
+        pv.drop()
+    end
+    if pv.id ~= nil then
+        -- Still on the map? (GET_BLIP_COORDS answers 0,0,0 for a blip the game dropped.)
+        pv.check -= 0.2
+        if pv.check <= 0 then
+            pv.check = 3
+            local okb, bx, by, bz = pcall(N, "MAP::GET_BLIP_COORDS", "i32->v3", pv.id)
+            if okb and bx == 0 and by == 0 and bz == 0 then
+                pv.id = nil
+            end
+        end
+    end
+    if pv.id ~= nil then
+        if (x - pv.x) ^ 2 + (y - pv.y) ^ 2 + (z - pv.z) ^ 2 >= 0.25 then
+            local okm = pcall(N, "MAP::SET_BLIP_COORDS", "i32,v3->b", pv.id, x, y, z)
+            if okm then
+                pv.x, pv.y, pv.z = x, y, z
+            else
+                pv.drop()
+            end
+        end
+        return
+    end
+    local opts: any = { coords = { x, y, z }, style = CONFIG.truck_blip_style,
+        sprite = CONFIG.truck_blip_sprite, color = CONFIG.truck_blip_color, text = "Chase vehicle" }
+    local okc, id, err = pcall(GameUI.blip, opts)
+    if not (okc and type(id) == "number") then
+        opts.text = nil -- no free-text labels here: the style's own name, unnamed
+        okc, id, err = pcall(GameUI.blip, opts)
+    end
+    if okc and type(id) == "number" then
+        pv.id, pv.veh, pv.check = id, v, 3
+        pv.x, pv.y, pv.z = x, y, z
+        warn_once("truck_blip_ok", string.format("chase vehicle marker on the map (style 0x%08X, sprite 0x%08X)",
+            CONFIG.truck_blip_style, CONFIG.truck_blip_sprite))
+    else
+        pv.t = 5 -- don't ask the game every 0.2 s while it refuses
+        warn_once("truck_blip", "chase vehicle marker unavailable: " .. tostring(if okc then err else id))
+    end
 end
 
 local function release_model()
@@ -915,14 +999,6 @@ local function harden(veh: string)
     pcall(N, "VEHICLE::SET_VEHICLE_TYRES_CAN_BURST", "h,b->", veh, false)
     pcall(N, "VISE::_SET_ENTITY_CAN_BREAK", "h,b->i32", veh, false)
     pcall(N, "VEHICLE::SET_VEHICLE_DIRT_LEVEL", "h,f32->", veh, 0.0)
-    if truck_blip ~= nil then
-        pcall(GameUI.remove_blip, truck_blip)
-        truck_blip = nil
-    end
-    local id = GameUI.blip({ entity = veh, color = vise.joaat("COLOR_YELLOW"), text = "Chase vehicle" })
-    if type(id) == "number" then
-        truck_blip = id
-    end
 end
 
 local function seat(ped: string, veh: string)
@@ -964,10 +1040,7 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
     local h = math.atan2(-fx, fy :: number)
     -- A different vehicle was picked: the old one stays where it is, a new one comes.
     if exists(truck) and truck_model ~= VEHICLES[vehicle_pick].hash then
-        if truck_blip ~= nil then
-            pcall(GameUI.remove_blip, truck_blip)
-            truck_blip = nil
-        end
+        pv.drop()
         truck = nil
     end
     if exists(truck) then
@@ -978,14 +1051,11 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
         local okt, tx, ty = pcall(N, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", truck, true)
         local far = not okt or type(tx) ~= "number" or (tx - px) ^ 2 + ((ty :: number) - py) ^ 2 > 120 * 120
         if not far then
-            hint("CHASE VEHICLE", "Yours is parked nearby - follow the yellow blip", 4)
+            hint("CHASE VEHICLE", "Yours is parked nearby - follow the car on your map", 4)
             return
         end
         -- Far away: leave it and have a fresh one driven over.
-        if truck_blip ~= nil then
-            pcall(GameUI.remove_blip, truck_blip)
-            truck_blip = nil
-        end
+        pv.drop()
         truck = nil
     end
     if vise.native.resolve("VISE::_CREATE_VEHICLE") == nil then
@@ -2426,6 +2496,7 @@ Perf.tick = function(dt: number)
 
     PL.mark(PR, "player")
     truck_tick(dt, ped)
+    pv.tick(dt)
     PL.mark(PR, "truck")
     hq_tick(dt, ped)
     PL.mark(PR, "hq")
@@ -2618,9 +2689,7 @@ vise.on_unload(function(reason: string)
     end
     pcall(pay_tips)
     remove_blip()
-    if truck_blip ~= nil then
-        pcall(GameUI.remove_blip, truck_blip)
-    end
+    pv.drop()
     if order ~= nil then
         release_model()
     end
