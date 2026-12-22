@@ -353,10 +353,27 @@ end
 
 local probe_last = ""
 local CAMERA_STATE = 13
+-- Phone states logged once each (to learn selfie mode's state); kept in a table, no new local.
+local phone_seen: { [number]: boolean } = {}
 local function is_filming(ped: string): boolean
     -- Phone states seen in game: 9 = home screen, 13 = camera open, 5 = putting it away.
     local state = try("MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", ped)
-    return state == CAMERA_STATE
+    if state == CAMERA_STATE then
+        return true
+    end
+    if type(state) == "number" and state >= 0 and not phone_seen[state] then
+        phone_seen[state] = true
+        vise.log(TAG .. "phone state " .. tostring(state) .. " seen")
+    end
+    -- Selfie mode (and any other camera view) may use another phone state:
+    -- ask the game whether the phone camera is active.
+    if type(state) == "number" and state >= 0 then
+        local okc, on = pcall(N, "MOBILE::_IS_CELL_CAM_ACTIVE_FOR_PED", "h->b", ped)
+        if okc and on == true then
+            return true
+        end
+    end
+    return false
 end
 
 
