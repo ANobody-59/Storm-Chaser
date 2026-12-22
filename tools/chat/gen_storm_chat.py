@@ -141,11 +141,11 @@ foot_bodies=["you're ON FOOT??","get back in the van","on foot is wild","respect
 "on foot pays off, look at the shot","stay on the sidewalk","flooded street on foot is risky","careful the drains are open",
 "don't step in that water","the gusts are knocking signs over","you're tiny compared to that storm","walking cam is so immersive",
 ]
-debris_bodies=["DEBRIS","that bin just flew","was that a chair","a CONE just flew by","the parasol is gone","boxes everywhere",
+debris_bodies=["DEBRIS","that bin just flew","was that a chair","a CONE just flew by","boxes everywhere",
 "trash bags flying","something hit the wall","incoming!!","duck!!!","that cooler flew past you","the bucket lol",
 "cardboard tornado","everything is airborne","the street is a wind tunnel","that sign is spinning","watch the flying chairs",
 "lawn chair airlines","someone's patio is in the sky","a whole bin just rolled past","that was close to your head",
-"keep your head down","stuff is flying everywhere","debris field!!","the wind picked up everything","beach umbrella said bye",
+"keep your head down","stuff is flying everywhere","debris field!!","the wind picked up everything",
 "that cone has places to be","the trash is going on vacation","flying garbage arc","it's raining chairs","the cooler is going to the keys",
 "yikes","something big flew left","look out behind you","the air is full of junk","that's dangerous","stay behind cover",
 ]
