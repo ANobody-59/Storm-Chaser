@@ -37,7 +37,9 @@ footage for real in-game cash.
 - **The city reacts:** storm sirens near the eye and along the forecast path,
   people who run, cower or get knocked over, and drivers who floor it or swerve.
 - **Twitch chat (optional):** your real Twitch chat in the LIVE overlay. It's
-  read-only, with no login. See [docs/TWITCH.md](docs/TWITCH.md).
+  read-only, with no login. A built-in filter stars out swearing and hides
+  slurs, and Twitch moderation (deletes, timeouts, bans, clears) carries over
+  to the overlay. See [docs/TWITCH.md](docs/TWITCH.md).
 
 ## Requirements
 
@@ -78,7 +80,8 @@ Delete these from your VISE folder:
   `storm_sirens.luau`
 - `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
 - `scripts\storm_chaser_assets\` (the whole folder)
-- `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`
+- `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`,
+  `storm_filter.luau`
 - `scripts\.data\storm_chaser.json` (your saved settings and footage)
 - If you installed Twitch chat: `plugins\storm_twitch.asi` and
   `plugins\storm_twitch.ini`

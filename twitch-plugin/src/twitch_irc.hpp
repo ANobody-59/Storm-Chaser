@@ -2,7 +2,8 @@
 // Platform independent (no sockets, no VISE) so it can be unit-tested on Linux.
 //
 // Handles Twitch's IRCv3 message tags (twitch.tv/tags), PRIVMSG chat lines
-// and USERNOTICE events (subs, resubs, gift subs, raids).
+// USERNOTICE events (subs, resubs, gift subs, raids) and moderation
+// (CLEARMSG / CLEARCHAT).
 #pragma once
 
 #include <cstddef>
@@ -313,8 +314,47 @@ inline bool build_chat_json(const IrcMessage& m, std::string& out)
     json_string(out, badges, kMaxBadgeBytes);
     out += ",\"channel\":";
     json_string(out, channel_of(m), kMaxNameBytes);
+    // Ids so moderation (CLEARMSG / CLEARCHAT) can remove the line later.
+    out += ",\"id\":";
+    json_string(out, m.tag_or("id"), kMaxNameBytes);
+    out += ",\"login\":";
+    json_string(out, nick_from_prefix(m.prefix), kMaxNameBytes);
+    out += ",\"user_id\":";
+    json_string(out, m.tag_or("user-id"), kMaxNameBytes);
     out += "}";
     return true;
+}
+
+// CLEARMSG / CLEARCHAT -> twitch:clear payload, so lines a moderator removed
+// on Twitch disappear in game too:
+//   {"kind":"message","id","login"}           one message deleted
+//   {"kind":"user","login","user_id","duration"} timeout (duration s) or ban (0)
+//   {"kind":"all"}                            /clear
+inline bool build_clear_json(const IrcMessage& m, std::string& out)
+{
+    out.clear();
+    if (m.command == "CLEARMSG") {
+        out += "{\"kind\":\"message\",\"id\":";
+        json_string(out, m.tag_or("target-msg-id"), kMaxNameBytes);
+        out += ",\"login\":";
+        json_string(out, m.tag_or("login"), kMaxNameBytes);
+        out += "}";
+        return true;
+    }
+    if (m.command == "CLEARCHAT") {
+        if (m.has_trailing && m.params.size() >= 2 && !m.params.back().empty()) {
+            out += "{\"kind\":\"user\",\"login\":";
+            json_string(out, m.params.back(), kMaxNameBytes);
+            out += ",\"user_id\":";
+            json_string(out, m.tag_or("target-user-id"), kMaxNameBytes);
+            out += ",\"duration\":" + std::to_string(to_int(m.tag_or("ban-duration")));
+            out += "}";
+        } else {
+            out += "{\"kind\":\"all\"}";
+        }
+        return true;
+    }
+    return false;
 }
 
 // USERNOTICE -> twitch:event payload. Returns false if not a USERNOTICE.

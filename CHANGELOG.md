@@ -18,4 +18,5 @@ First public release.
 - Storm sirens at the eye and along the forecast path.
 - People and traffic panic near the eye.
 - Storms steer away from open water.
-- Optional Twitch chat plugin (read-only, anonymous).
+- Optional Twitch chat plugin (read-only, anonymous), with a chat filter
+  (strict / slurs only / off) and Twitch moderation carried over to the overlay.

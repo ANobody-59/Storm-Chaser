@@ -4,9 +4,13 @@
 // thread, joins the channel named in storm_twitch.ini (next to this .asi) and
 // hands chat to Luau scripts over the VISE host event bus:
 //
-//   twitch:chat   {"user","color","text","bits","mod","sub","broadcaster","me","badges","channel"}
+//   twitch:chat   {"user","color","text","bits","mod","sub","broadcaster","me","badges","channel",
+//                  "id","login","user_id"}
 //   twitch:event  {"kind":"sub|resub|subgift|raid|other","msg_id","user","text","message",
 //                  "recipient","months","viewers","count","plan"}
+//   twitch:clear  {"kind":"message","id","login"} | {"kind":"user","login","user_id","duration"}
+//                 | {"kind":"all"}   (a moderator deleted a message, timed out / banned someone,
+//                 or cleared chat)
 //   twitch:status {"state":"connecting|connected|joined|disconnected|disabled","channel","reason"}
 //
 // Threading: the socket thread never calls the host. It queues log lines and
@@ -618,6 +622,12 @@ SessionEnd run_session(std::string& reason, bool& was_joined)
                     post_log(VISE_LOG_INFO, "event " + m.tag_or("msg-id") + " from " + m.tag_or("display-name"));
                     post_event("twitch:event", std::move(json));
                 }
+            } else if (c == "CLEARMSG" || c == "CLEARCHAT") {
+                if (twitch::channel_of(m) != cfg.channel)
+                    return;
+                std::string json;
+                if (twitch::build_clear_json(m, json))
+                    post_event("twitch:clear", std::move(json));
             } else if (c == "RECONNECT") {
                 reason = "Twitch asked us to reconnect";
                 end = SessionEnd::reconnect_now;

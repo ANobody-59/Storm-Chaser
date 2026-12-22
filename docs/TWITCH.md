@@ -79,10 +79,23 @@ covers its chat service.
 ## Limits
 
 - Read-only: the mod can't post to chat.
-- Plain (non-TLS) chat connection on port 6667. That's normal for read-only
-  chat; nothing secret is sent.
-- If a moderator deletes a message on Twitch, a line already shown in game
-  stays until it scrolls away.
+- The plugin reads chat over a plain (non-TLS) connection. Nothing secret is
+  sent, but the chat text itself isn't encrypted on the way in.
+
+## Moderation and the chat filter
+
+- **Moderation carries over.** When a moderator deletes a message, times
+  someone out, bans them or clears chat on Twitch, those lines disappear from
+  the game's overlay too, including lines already on screen.
+- **Chat filter**, on by default. In Chaser HQ, **Settings > Twitch chat
+  filter** cycles between:
+  - **Strict** (default): swear words are starred out (`f***`), and any message
+    with a slur is hidden. Offensive usernames show as "viewer".
+  - **Slurs only**: only messages with slurs are hidden.
+  - **Off**: chat is shown exactly as typed.
+- The filter also catches common tricks like `f.u.c.k`, `fuuuck` and `5h1t`.
+  No word filter is perfect, so for a public stream also turn on Twitch's own
+  **AutoMod** for your channel. Messages AutoMod holds never reach the game.
 
 ## Building from source
 

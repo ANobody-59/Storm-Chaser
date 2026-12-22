@@ -167,7 +167,12 @@ local auto_storms: boolean = load("auto_storms", true)
 local show_hud: boolean = load("show_hud", true)
 local hud_right: boolean = load("hud_right2", false) -- left by default; right keeps clear of other mods' cards
 -- Twitch chat (filled in by the Twitch section) and storm sirens, toggled in Chaser HQ > SETTINGS.
-local twitch_ui = { enabled = load("twitch_chat", true) :: boolean, connected = false, channel = "" }
+-- filter: chat filter for real Twitch chat ("strict" | "slurs" | "off"), see lib/storm_filter.luau.
+local twitch_ui = { enabled = load("twitch_chat", true) :: boolean, connected = false, channel = "",
+    filter = load("chat_filter", "strict") :: string }
+if twitch_ui.filter ~= "off" and twitch_ui.filter ~= "slurs" then
+    twitch_ui.filter = "strict"
+end
 local sirens_on: boolean = load("sirens", true)
 local owned: { [number]: boolean } = { [1] = true }
 do
@@ -1217,6 +1222,14 @@ do
     if okt and type(tw) == "table" then
         chat_sets.twitch = tw
     end
+    -- Profanity / slur filter for real Twitch chat (lib/storm_filter.luau).
+    local okf, flt = pcall(require, "storm_filter")
+    if okf and type(flt) == "table" and type(flt.clean) == "function" then
+        chat_sets.filter = flt
+        pcall(flt.set_level, twitch_ui.filter)
+    else
+        vise.log(TAG .. "chat filter storm_filter unavailable (" .. tostring(flt) .. "); Twitch chat is hidden")
+    end
     local ok, mod = pcall(require, "storm_chat_tornado")
     if ok and type(mod) == "table" and type(mod.pools) == "table" then
         chat_sets.tornado = mod
@@ -1329,8 +1342,10 @@ local function chat_msg(pool_name: string): string
     return m
 end
 
-local function say(msg: string, kind: string?, user: string?)
-    table.insert(stream.chat, { user = user or user_name(), msg = msg, kind = kind or "chat", age = 0 })
+-- tw: Twitch ids ({ id, login }) so a moderator's delete / timeout / clear can remove the line.
+local function say(msg: string, kind: string?, user: string?, tw: any?)
+    table.insert(stream.chat, { user = user or user_name(), msg = msg, kind = kind or "chat", age = 0,
+        tw_id = if tw then tw.id else nil, tw_login = if tw then tw.login else nil })
     while #stream.chat > 6 do
         table.remove(stream.chat, 1)
     end
@@ -1463,14 +1478,54 @@ local function stream_tick(dt: number, on_air: boolean, foot: boolean)
         end
         local okm, msgs = pcall(TW.poll, 4)
         local oke, evs = pcall(TW.events_poll)
+        -- Moderation on Twitch: take those lines off the overlay too.
+        local okc, clr = pcall(TW.clears_poll)
+        if okc and type(clr) == "table" then
+            for _, c in ipairs(clr) do
+                if type(c) == "table" then
+                    for i = #stream.chat, 1, -1 do
+                        local l = stream.chat[i]
+                        if l.tw_login ~= nil and (c.kind == "all" or (c.kind == "message" and l.tw_id == c.id)
+                            or (c.kind == "user" and l.tw_login == c.login)) then
+                            table.remove(stream.chat, i)
+                        end
+                    end
+                end
+            end
+        end
+        -- Without the filter module, real chat isn't shown at all (never unfiltered),
+        -- unless the player turned the filter off.
+        local F = chat_sets.filter
+        local function clean(s: string): string?
+            if twitch_ui.filter == "off" then
+                return s
+            end
+            if F == nil then
+                return nil
+            end
+            local okb, blocked = pcall(F.is_blocked, s)
+            if not okb or blocked then
+                return nil
+            end
+            local okc2, out = pcall(F.clean, s)
+            if not okc2 or type(out) ~= "string" then
+                return nil
+            end
+            return out
+        end
         if stream.live and twitch_ui.enabled then
             if okm and type(msgs) == "table" then
                 for _, m in ipairs(msgs) do
                     if type(m) == "table" and type(m.text) == "string" then
                         local bits = tonumber(m.bits) or 0
                         local who = if type(m.user) == "string" and m.user ~= "" then m.user else "viewer"
-                        if m.text ~= "" then
-                            say(string.sub(m.text, 1, 90), if bits > 0 then "hype" else "twitch", who)
+                        if clean(who) ~= who then
+                            who = "viewer" -- offensive names aren't shown either
+                        end
+                        local text = clean(m.text)
+                        if text ~= nil and text ~= "" then
+                            say(string.sub(text, 1, 90), if bits > 0 then "hype" else "twitch", who,
+                                { id = m.id, login = if type(m.login) == "string" and m.login ~= "" then m.login else string.lower(who) })
                         end
                     end
                 end
@@ -1478,9 +1533,14 @@ local function stream_tick(dt: number, on_air: boolean, foot: boolean)
             if oke and type(evs) == "table" then
                 for _, e in ipairs(evs) do
                     if type(e) == "table" then
-                        local txt = if type(e.text) == "string" and e.text ~= "" then e.text else tostring(e.kind or "Twitch event")
+                        local txt = clean(if type(e.text) == "string" and e.text ~= "" then e.text else tostring(e.kind or "Twitch event"))
                         local who = if type(e.user) == "string" and e.user ~= "" then e.user else "Twitch"
-                        say(string.sub(txt, 1, 90), "system", who)
+                        if clean(who) ~= who then
+                            who = "Twitch"
+                        end
+                        if txt ~= nil and txt ~= "" then
+                            say(string.sub(txt, 1, 90), "system", who)
+                        end
                     end
                 end
             end
@@ -1651,6 +1711,17 @@ local function hq_rows(): { HqRow }
             twitch_ui.enabled = not twitch_ui.enabled
             vise.storage.set("twitch_chat", twitch_ui.enabled)
         end, { "Shows your real Twitch chat in the", "Snapmatic chat. Set the channel in", "storm_twitch.ini next to the plugin." })
+        local FILTER_NAMES = { strict = "STRICT", slurs = "SLURS ONLY", off = "OFF" }
+        local function cycle_filter()
+            twitch_ui.filter = if twitch_ui.filter == "strict" then "slurs" elseif twitch_ui.filter == "slurs" then "off" else "strict"
+            vise.storage.set("chat_filter", twitch_ui.filter)
+            if chat_sets.filter ~= nil then
+                pcall(chat_sets.filter.set_level, twitch_ui.filter)
+            end
+        end
+        local filter_detail = { title = "Twitch chat filter", lines = { "Strict: swear words starred out,", "messages with slurs hidden.", "Slurs only: just hides slurs.", "Off: chat shown as typed." } }
+        table.insert(rows, { text = "Twitch chat filter", sub = "Stars out swearing, hides slurs",
+            right = FILTER_NAMES[twitch_ui.filter] or "STRICT", act = cycle_filter, detail = filter_detail })
         toggle("Storm sirens", "Warning sirens around storms", sirens_on, function()
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
@@ -2853,6 +2924,13 @@ vise.ui.on_menu(function()
         if toggle("Twitch chat" .. (if twitch_ui.connected then "  (#" .. twitch_ui.channel .. ")" else "  (plugin not connected)"), twitch_ui.enabled) then
             twitch_ui.enabled = not twitch_ui.enabled
             vise.storage.set("twitch_chat", twitch_ui.enabled)
+        end
+        if vise.ui.button("Twitch chat filter: " .. (if twitch_ui.filter == "slurs" then "slurs only" elseif twitch_ui.filter == "off" then "off" else "strict")) then
+            twitch_ui.filter = if twitch_ui.filter == "strict" then "slurs" elseif twitch_ui.filter == "slurs" then "off" else "strict"
+            vise.storage.set("chat_filter", twitch_ui.filter)
+            if chat_sets.filter ~= nil then
+                pcall(chat_sets.filter.set_level, twitch_ui.filter)
+            end
         end
         if toggle("Storm sirens", sirens_on) then
             sirens_on = not sirens_on
