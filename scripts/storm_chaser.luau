@@ -224,7 +224,8 @@ local auto_storms: boolean = load("auto_storms", true)
 -- Storm settings (Chaser HQ > SETTINGS): how long between automatic storms, and how
 -- often a storm is a tornado. Grouped in one table to stay under the 200-local limit.
 local storm_opts = {
-    GAPS = { { name = "FREQUENT", min = 5 }, { name = "NORMAL", min = 10 }, { name = "RELAXED", min = 20 }, { name = "RARE", min = 40 } },
+    GAPS = { { name = "5 MIN", min = 5 }, { name = "15 MIN", min = 15 }, { name = "30 MIN", min = 30 }, { name = "45 MIN", min = 45 },
+        { name = "1 HOUR", min = 60 }, { name = "2 HOURS", min = 120 }, { name = "5 HOURS", min = 300 }, { name = "10 HOURS", min = 600 } },
     TORNADO = { { name = "OFF", mult = 0 }, { name = "SOMETIMES", mult = 1 }, { name = "OFTEN", mult = 3 }, { name = "ONLY", mult = -1 } },
     gap = load("storm_gap", 2) :: number,
     tornado = load("tornado_mode", 2) :: number,
@@ -2028,10 +2029,10 @@ local function hq_rows(): { HqRow }
             storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
             save()
         end
-        local gap_detail = { title = "Time between storms", lines = { "How long after a storm ends the", "next one forms (auto storms on).", "Frequent 5, Normal 10, Relaxed 20,", "Rare 40 minutes." } }
+        local gap_detail = { title = "Time between storms", lines = { "How long after a storm ends the", "next one forms (auto storms on).", "5, 15, 30 or 45 minutes, or", "1, 2, 5 or 10 hours." } }
         local tornado_detail = { title = "Tornadoes [EXPERIMENTAL]", lines = { "Off: hurricanes only.", "Sometimes: normal odds (~1 in 9).", "Often: about 1 in 3.", "Only: every storm is a tornado." } }
         table.insert(rows, { text = "Time between storms", sub = "When storms form on their own",
-            right = storm_opts.GAPS[storm_opts.gap].name .. string.format("  %d MIN", storm_opts.GAPS[storm_opts.gap].min),
+            right = storm_opts.GAPS[storm_opts.gap].name,
             act = cycle_gap, detail = gap_detail })
         table.insert(rows, { text = "Tornadoes", sub = "How often a storm is a tornado",
             right = storm_opts.TORNADO[storm_opts.tornado].name, act = cycle_tornado, detail = tornado_detail })
@@ -3279,7 +3280,7 @@ vise.ui.on_menu(function()
         end
         vise.ui.separator()
         head("SETTINGS")
-        if vise.ui.button("Time between storms: " .. string.lower(storm_opts.GAPS[storm_opts.gap].name) .. string.format(" (%d min)", storm_opts.GAPS[storm_opts.gap].min)) then
+        if vise.ui.button("Time between storms: " .. string.lower(storm_opts.GAPS[storm_opts.gap].name)) then
             storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
             save()
         end
