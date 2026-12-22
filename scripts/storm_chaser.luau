@@ -1985,6 +1985,9 @@ local function hq_rows(): { HqRow }
         table.insert(rows, { text = "Call chase vehicle", sub = VEHICLES[vehicle_pick].name .. "  -  driven to you",
             detail = { title = VEHICLES[vehicle_pick].name, lines = { "A driver brings it from down the", "road and leaves it with you.", "F8 does the same." } },
             act = function() pending_truck = true end })
+        table.insert(rows, { text = "Chaser gear", sub = if hq.gear_seen then "Storm-chasing outfit" else "Needs storm_gear.luau",
+            right = if hq.gear_busy then "..." elseif hq.gear_on then "ON" else "OFF", act = gear_toggle,
+            detail = { title = "Chaser gear", lines = { "Puts on a storm-chasing outfit", "(windbreaker, cap, cargos, boots).", "Press again for your own clothes." } } })
     elseif hq.page == 2 then
         if #clips == 0 then
             table.insert(rows, { text = "No footage yet", sub = "Film a storm - clips land here", dim = true })
@@ -2063,9 +2066,6 @@ local function hq_rows(): { HqRow }
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
         end, { "Siren towers wail around", "storms and tornadoes." })
-        table.insert(rows, { text = "Chaser gear", sub = if hq.gear_seen then "Storm-chasing outfit" else "Needs storm_gear.luau",
-            right = if hq.gear_busy then "..." elseif hq.gear_on then "ON" else "OFF", act = gear_toggle,
-            detail = { title = "Chaser gear", lines = { "Puts on a storm-chasing outfit", "(windbreaker, cap, cargos, boots).", "Press again for your own clothes." } } })
     else
         for i, v in ipairs(VEHICLES) do
             local idx = i

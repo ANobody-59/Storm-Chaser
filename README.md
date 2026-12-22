@@ -31,7 +31,7 @@ footage for real in-game cash.
   on foot or while driving.
 - **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
   (black or olive). A driver brings yours from down the road.
-- **Chaser gear:** one button in Chaser HQ puts on a storm-chasing outfit
+- **Chaser gear:** one button in Chaser HQ's LIVE tab puts on a storm-chasing outfit
   (windbreaker, cap, cargos, boots) for Jason or Lucia, and gives your own
   clothes back.
 - **Van radar station:** three monitors with live radar, wind, pressure and
