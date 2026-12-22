@@ -24,6 +24,8 @@ footage for real in-game cash.
 - Phone filming with a Snapmatic-style LIVE overlay, viewers, tips and storm chat
 - Footage library; footage sells for real game cash
 - Chaser HQ panel (F6): go live, sell footage, buy chase vehicles, settings
+- Storm Chaser page in the VISE Menu (F4 > Extensions & Custom Menus): storms, stream, vehicle and settings
+- Filming pose for photo-mode screenshots (in the VISE Menu page)
 - Seven chase vehicles, delivered by a driver from down the road (F8)
 - Van radar station (F7)
 - Wind, gusts, knockdowns, lightning and flying debris

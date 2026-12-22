@@ -34,6 +34,12 @@ footage for real in-game cash.
 - **Chaser gear:** one button in Chaser HQ's LIVE tab puts on a storm-chasing outfit
   (windbreaker, cap, cargos, boots) for Jason or Lucia, and gives your own
   clothes back.
+- **Filming pose:** your character holds the phone up as if filming, without the
+  phone camera, so the game's photo mode can open for screenshots. Turn it on
+  and pick a pose style (arm out, held up high, snap photo, kneeling) in the
+  VISE Menu page; walk off to stop.
+- **VISE Menu page:** F4 › Extensions & Custom Menus › Storm Chaser has the
+  storm, stream, vehicle, gear and pose buttons and all the settings.
 - **Van radar station:** three monitors with live radar, wind, pressure and
   the storm's track.
 - **The storm fights back:** wind that slows you and shoves your car, gusts that
@@ -70,7 +76,7 @@ footage for real in-game cash.
 | F8 | Call your chase vehicle |
 | F6 | Chaser HQ (also a tile on your phone) |
 | F7 | Show or hide the van radar |
-| Insert / F4 | VISE menu, then the "Storm Chaser" window |
+| F4 | VISE Menu › Extensions & Custom Menus › Storm Chaser |
 
 In Chaser HQ, use the D-pad on foot. In a vehicle, use the left stick to move,
 D-pad right to select and Circle (B) to go back.
@@ -81,7 +87,7 @@ Delete these from your VISE folder:
 
 - `scripts\storm_chaser.luau`, `storm_danger.luau`, `storm_debris.luau`,
   `storm_delivery.luau`, `storm_panic.luau`, `storm_radar.luau`,
-  `storm_sirens.luau`, `storm_gear.luau`
+  `storm_sirens.luau`, `storm_gear.luau`, `storm_menu.luau`, `storm_pose.luau`
 - `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
 - `scripts\storm_chaser_assets\` (the whole folder)
 - `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`,

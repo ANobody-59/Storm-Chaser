@@ -1457,6 +1457,17 @@ local function broadcast(dt: number, active: boolean)
         viewers = math.floor(stream_stats.viewers),
         live = stream_stats.live,
         filming = filming or dashcam,
+        -- Settings, for the VISE Menu page (storm_menu.luau).
+        storm_on = storm_on,
+        auto = auto_storms,
+        hud = show_hud,
+        hud_right = hud_right,
+        twitch = twitch_ui.enabled,
+        gap_name = storm_opts.GAPS[storm_opts.gap].name,
+        tornado_name = storm_opts.TORNADO[storm_opts.tornado].name,
+        filter = twitch_ui.filter,
+        earned = earned,
+        storms_chased = storms_chased,
     })
 end
 
@@ -1958,6 +1969,60 @@ local function hq_close()
     hq.open = false
     hq_showing = false
 end
+
+-- VISE Menu page (storm_menu.luau, F4 > Extensions & Custom Menus) sends
+-- "storm_chaser:cmd" { cmd = string }. Same code paths as the Chaser HQ rows; natives
+-- stay in the tick through the pending flags. State goes back in "storm_chaser:state".
+pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
+    local cmd = if type(p) == "table" and type(p.cmd) == "string" then p.cmd else ""
+    if cmd == "start_storm" then
+        pending_start = true
+    elseif cmd == "start_tornado" then
+        forced_cat = if rand() < 0.65 then #STORM_TYPES - 1 else #STORM_TYPES
+        pending_start = true
+    elseif cmd == "end_storm" then
+        pending_end = true
+    elseif cmd == "go_live" then
+        go_live()
+    elseif cmd == "end_stream" then
+        end_stream()
+    elseif cmd == "toggle_stream" then
+        if stream.live then end_stream() else go_live() end
+    elseif cmd == "call_vehicle" then
+        pending_truck = true
+    elseif cmd == "open_hq" then
+        if hq.open then hq_close() else hq_open(false) end
+    elseif cmd == "toggle_auto" then
+        auto_storms = not auto_storms
+        save()
+    elseif cmd == "toggle_hud" then
+        show_hud = not show_hud
+        save()
+    elseif cmd == "toggle_hud_right" then
+        hud_right = not hud_right
+        save()
+    elseif cmd == "toggle_twitch" then
+        twitch_ui.enabled = not twitch_ui.enabled
+        vise.storage.set("twitch_chat", twitch_ui.enabled)
+    elseif cmd == "toggle_sirens" then
+        sirens_on = not sirens_on
+        vise.storage.set("sirens", sirens_on)
+    elseif cmd == "cycle_gap" then
+        storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
+        save()
+    elseif cmd == "cycle_tornado" then
+        storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
+        save()
+    elseif cmd == "cycle_filter" then
+        twitch_ui.filter = if twitch_ui.filter == "strict" then "slurs" elseif twitch_ui.filter == "slurs" then "off" else "strict"
+        vise.storage.set("chat_filter", twitch_ui.filter)
+        if chat_sets.filter ~= nil then
+            pcall(chat_sets.filter.set_level, twitch_ui.filter)
+        end
+    elseif cmd == "status" then
+        bc_t = 0 -- next broadcast goes out on the next tick
+    end
+end)
 
 local function hq_rows(): { HqRow }
     local rows: { HqRow } = {}

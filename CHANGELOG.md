@@ -26,6 +26,8 @@ First public release.
 - Settings for the time between automatic storms (5, 15, 30, 45 min; 1, 2, 5,
   10 hours) and
   how often storms are tornadoes (off / sometimes / often / only).
+- Storm Chaser page in VISE Menu (F4 › Extensions & Custom Menus).
+- Filming pose for photo-mode screenshots, with four pose styles (VISE Menu page).
 
 ### Known issues
 
