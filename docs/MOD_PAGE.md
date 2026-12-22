@@ -4,6 +4,16 @@ Copy everything under the line into the mod site's description. Before you
 post, replace the two `VIRUSTOTAL-LINK` placeholders with the links from the
 GitHub release notes for the version you're uploading.
 
+**Translations and captions.** The same page, with the same layout, in other
+languages (same placeholders to replace): `MOD_PAGE.es.md` (Spanish),
+`MOD_PAGE.pt-BR.md` (Brazilian Portuguese), `MOD_PAGE.fr.md` (French),
+`MOD_PAGE.de.md` (German), `MOD_PAGE.it.md` (Italian), `MOD_PAGE.ru.md`
+(Russian), `MOD_PAGE.zh-CN.md` (Simplified Chinese), `MOD_PAGE.ja.md`
+(Japanese), `MOD_PAGE.ko.md` (Korean), `MOD_PAGE.pl.md` (Polish),
+`MOD_PAGE.tr.md` (Turkish). Screenshot captions in all of these languages are
+in `SCREENSHOT_CAPTIONS.md`. If you change this English page, update the
+translations too.
+
 ---
 
 **Ideas and bug reports:** https://github.com/ANobody-59/Storm-Chaser/issues (comments here are read too)
