@@ -27,7 +27,8 @@ footage for real in-game cash.
 - **Get paid:** footage sells for real game cash. Keep clips in your footage
   library and sell them later, but they lose value over time.
 - **Chaser HQ:** go live, sell footage, buy and pick chase vehicles, and change
-  settings, on foot or while driving.
+  settings (including how often storms form and how often they're tornadoes),
+  on foot or while driving.
 - **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
   (black or olive). A driver brings yours from down the road.
 - **Chaser gear:** one button in Chaser HQ puts on a storm-chasing outfit

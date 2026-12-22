@@ -23,6 +23,8 @@ First public release.
   Untested with a live stream.
 - Chase vehicle marked on the map with the game's personal-vehicle car icon.
 - Chaser gear: a storm-chasing outfit for Jason and Lucia, toggled in Chaser HQ.
+- Settings for the time between automatic storms (5 / 10 / 20 / 40 min) and
+  how often storms are tornadoes (off / sometimes / often / only).
 
 ### Known issues
 

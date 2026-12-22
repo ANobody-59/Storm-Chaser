@@ -221,6 +221,20 @@ local function load(key: string, fallback: any): any
 end
 
 local auto_storms: boolean = load("auto_storms", true)
+-- Storm settings (Chaser HQ > SETTINGS): how long between automatic storms, and how
+-- often a storm is a tornado. Grouped in one table to stay under the 200-local limit.
+local storm_opts = {
+    GAPS = { { name = "FREQUENT", min = 5 }, { name = "NORMAL", min = 10 }, { name = "RELAXED", min = 20 }, { name = "RARE", min = 40 } },
+    TORNADO = { { name = "OFF", mult = 0 }, { name = "SOMETIMES", mult = 1 }, { name = "OFTEN", mult = 3 }, { name = "ONLY", mult = -1 } },
+    gap = load("storm_gap", 2) :: number,
+    tornado = load("tornado_mode", 2) :: number,
+}
+if storm_opts.GAPS[storm_opts.gap] == nil then
+    storm_opts.gap = 2
+end
+if storm_opts.TORNADO[storm_opts.tornado] == nil then
+    storm_opts.tornado = 2
+end
 local show_hud: boolean = load("show_hud", true)
 local hud_right: boolean = load("hud_right2", false) -- left by default; right keeps clear of other mods' cards
 -- Twitch chat (filled in by the Twitch section) and storm sirens, toggled in Chaser HQ > SETTINGS.
@@ -255,6 +269,8 @@ local storms_chased: number = load("storms_chased", 0)
 
 local function save()
     persist.put("auto_storms", auto_storms)
+    persist.put("storm_gap", storm_opts.gap)
+    persist.put("tornado_mode", storm_opts.tornado)
     persist.put("show_hud", show_hud)
     persist.put("hud_right2", hud_right)
     persist.put("vehicle_pick2", vehicle_pick)
@@ -606,14 +622,25 @@ local function roll_type(): StormType
         forced_cat = nil
         return t
     end
+    -- Tornado setting: OFF = never, SOMETIMES = normal odds, OFTEN = 3x, ONLY = tornadoes only.
+    local mult = storm_opts.TORNADO[storm_opts.tornado].mult
+    local function w(t: StormType): number
+        if t.tornado == true then
+            return if mult < 0 then t.weight else t.weight * mult
+        end
+        return if mult < 0 then 0 else t.weight
+    end
     local total = 0
     for _, t in ipairs(STORM_TYPES) do
-        total += t.weight
+        total += w(t)
+    end
+    if total <= 0 then
+        return STORM_TYPES[1]
     end
     local r = rand() * total
     for _, t in ipairs(STORM_TYPES) do
-        r -= t.weight
-        if r <= 0 then
+        r -= w(t)
+        if w(t) > 0 and r <= 0 then
             return t
         end
     end
@@ -1993,6 +2020,21 @@ local function hq_rows(): { HqRow }
         local function toggle(text: string, sub: string, on: boolean, flip: () -> (), lines: { string })
             table.insert(rows, { text = text, sub = sub, right = if on then "ON" else "OFF", act = flip, detail = { title = text, lines = lines } })
         end
+        local function cycle_gap()
+            storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
+            save()
+        end
+        local function cycle_tornado()
+            storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
+            save()
+        end
+        local gap_detail = { title = "Time between storms", lines = { "How long after a storm ends the", "next one forms (auto storms on).", "Frequent 5, Normal 10, Relaxed 20,", "Rare 40 minutes." } }
+        local tornado_detail = { title = "Tornadoes [EXPERIMENTAL]", lines = { "Off: hurricanes only.", "Sometimes: normal odds (~1 in 9).", "Often: about 1 in 3.", "Only: every storm is a tornado." } }
+        table.insert(rows, { text = "Time between storms", sub = "When storms form on their own",
+            right = storm_opts.GAPS[storm_opts.gap].name .. string.format("  %d MIN", storm_opts.GAPS[storm_opts.gap].min),
+            act = cycle_gap, detail = gap_detail })
+        table.insert(rows, { text = "Tornadoes", sub = "How often a storm is a tornado",
+            right = storm_opts.TORNADO[storm_opts.tornado].name, act = cycle_tornado, detail = tornado_detail })
         toggle("Storms form on their own", "A new storm every few minutes", auto_storms, function()
             auto_storms = not auto_storms
             save()
@@ -2672,7 +2714,7 @@ Perf.tick = function(dt: number)
         PL.mark(PR, "broadcast")
         if auto_storms then
             idle_timer += dt
-            if idle_timer >= CONFIG.auto_every_s then
+            if idle_timer >= storm_opts.GAPS[storm_opts.gap].min * 60 then
                 start_storm(px, py, pz)
             end
         end
@@ -3237,6 +3279,14 @@ vise.ui.on_menu(function()
         end
         vise.ui.separator()
         head("SETTINGS")
+        if vise.ui.button("Time between storms: " .. string.lower(storm_opts.GAPS[storm_opts.gap].name) .. string.format(" (%d min)", storm_opts.GAPS[storm_opts.gap].min)) then
+            storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
+            save()
+        end
+        if vise.ui.button("Tornadoes: " .. string.lower(storm_opts.TORNADO[storm_opts.tornado].name)) then
+            storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
+            save()
+        end
         if toggle("Storms form on their own", auto_storms) then
             auto_storms = not auto_storms
             save()
