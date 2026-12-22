@@ -20,3 +20,12 @@ First public release.
 - Storms steer away from open water.
 - Optional Twitch chat plugin (read-only, anonymous), with a chat filter
   (strict / slurs only / off) and Twitch moderation carried over to the overlay.
+  Untested with a live stream.
+- Chase vehicle marked on the map with the game's personal-vehicle car icon.
+
+### Known issues
+
+- Frame generation must be off (`frame_gen_compat = off` in `vise.ini`).
+- The phone camera doesn't work in vehicles (the game blocks it).
+- Tornadoes are experimental; the funnel still pulses a little.
+- Twitch chat is untested with a live stream.

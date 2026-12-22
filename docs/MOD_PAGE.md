@@ -27,12 +27,18 @@ footage for real in-game cash.
 - Wind, gusts, knockdowns, lightning and flying debris
 - Storm sirens near the eye and along the forecast path
 - People and traffic panic near the eye
-- Optional: your real Twitch chat in the overlay, with a chat filter and Twitch moderation carried over
+- Optional, UNTESTED: your real Twitch chat in the overlay, with a chat filter and Twitch moderation carried over (not yet tried with a live stream)
 
 **Requirements**
 - GTA VI build 1.0.2.1
 - VISE 0.9.1 with Luau scripting
 - In `vise.ini`, set `frame_gen_compat = off` (turns frame generation off; the overlays need it)
+
+**Known limits**
+- Frame generation must be off (`frame_gen_compat = off`); a frame-gen-friendly UI is planned
+- The phone camera doesn't work in vehicles (the game blocks it); the chase vehicle's dashcam films instead
+- Tornadoes are experimental: the funnel looks dark and still pulses a little
+- Twitch chat hasn't been tested with a live stream yet
 
 **Install:** copy the `scripts` folder into your VISE folder. For Twitch chat, also copy the two files in `plugins` into your VISE `plugins` folder and put your channel name in `storm_twitch.ini`.
 

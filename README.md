@@ -36,7 +36,7 @@ footage for real in-game cash.
   knock you down, lightning strikes, flying debris.
 - **The city reacts:** storm sirens near the eye and along the forecast path,
   people who run, cower or get knocked over, and drivers who floor it or swerve.
-- **Twitch chat (optional):** your real Twitch chat in the LIVE overlay. It's
+- **Twitch chat (optional, UNTESTED):** your real Twitch chat in the LIVE overlay. It's
   read-only, with no login. A built-in filter stars out swearing and hides
   slurs, and Twitch moderation (deletes, timeouts, bans, clears) carries over
   to the overlay. See [docs/TWITCH.md](docs/TWITCH.md).
@@ -90,10 +90,15 @@ You can set `frame_gen_compat` in `vise.ini` back to what it was.
 
 ## Known limits
 
+- **Frame generation must be off.** The mod's screens are drawn by VISE's
+  overlay, which doesn't work with DLSS/FSR frame generation, so set
+  `frame_gen_compat = off` in `vise.ini`. A frame-gen-friendly UI is planned.
 - The phone camera doesn't work in vehicles; the game blocks it. Use the
   chase vehicle's roof dashcam instead (it pays half rate).
-- The tornado funnel is built from smoke effects, so it looks dark. The game
-  can stutter briefly near it.
+- **Tornadoes are experimental.** The funnel is built from smoke effects, so it
+  looks dark and still pulses a little. The game can stutter briefly near it.
+- **Twitch chat is untested** with a live stream (the chat feed, the filter
+  and moderation carry-over).
 - Tornadoes only pick up parked cars where pedestrians are nearby.
 - The Twitch plugin isn't code-signed, so Windows or an antivirus may warn
   about it. It's optional; see [Is it safe?](#is-it-safe).

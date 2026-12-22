@@ -1,5 +1,7 @@
 # Twitch chat for Storm Chaser (optional)
 
+> **UNTESTED:** this hasn't been tried with a live Twitch stream yet. If you stream, please try it and report how it goes.
+
 A small VISE plugin, `storm_twitch.asi`, that shows your real Twitch chat inside
 Storm Chaser's Snapmatic LIVE chat overlay.
 
