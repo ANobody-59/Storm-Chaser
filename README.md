@@ -10,7 +10,7 @@ tornadoes form near you and drift across Leonida. Chase them, film them on your
 phone, stream them live to a chat that reacts to what you're seeing, and sell the
 footage for real in-game cash.
 
-**[Download the latest release](../../releases/latest)** · **[VirusTotal scans](#is-it-safe)** · **[Changelog](CHANGELOG.md)**
+**[Download the latest release](../../releases/latest)** · **[VirusTotal scans](#is-it-safe)** · **[Changelog](CHANGELOG.md)** · **[Report a bug or suggest an idea](../../issues/new/choose)**
 
 ## Features
 
@@ -134,6 +134,12 @@ anonymous read-only login. It sends nothing about you or your game. See
 Every push is checked by GitHub Actions: every script must compile with the
 Luau compiler and pass VISE's native checker, and the plugin must build.
 Pushing a `v*` tag builds a release zip (see `.github/workflows/build.yml`).
+
+## Ideas and bug reports
+
+- **Bug or idea:** open an [issue](../../issues/new/choose). There's a short
+  form for each. For bugs, attach `vise.log` from your VISE folder.
+- **Questions and chat:** use [Discussions](../../discussions).
 
 ## Credits and licence
 

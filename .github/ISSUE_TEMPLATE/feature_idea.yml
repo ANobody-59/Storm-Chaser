@@ -1,0 +1,35 @@
+name: Feature idea
+description: Suggest something new for Storm Chaser, or a change to something that exists.
+title: "[Idea] "
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should the mod do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it be fun or useful?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part does it touch?
+      options:
+        - Storms / weather
+        - Tornadoes
+        - Filming / streaming / money
+        - Chaser HQ / menus
+        - Vehicles
+        - Radar / HUD
+        - The world reacting (people, traffic, sirens, debris)
+        - Twitch
+        - Something else
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Sketches, references, videos of real storm chasing, other mods that do it well.

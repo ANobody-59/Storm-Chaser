@@ -6,6 +6,8 @@ GitHub release notes for the version you're uploading.
 
 ---
 
+**Ideas and bug reports:** https://github.com/ANobody-59/Storm-Chaser/issues (comments here are read too)
+
 # Storm Chaser
 
 **THIS MOD IS 100% VIBECODED.** Every line of code and every asset made for it
@@ -49,7 +51,9 @@ footage for real in-game cash.
 - VirusTotal, whole download: VIRUSTOTAL-LINK
 - The plugin isn't code-signed, so some antivirus programs may flag it. It's optional; skip it if you'd rather.
 
-**Source code, docs and bug reports:** https://github.com/ANobody-59/Storm-Chaser
+**Source code and docs:** https://github.com/ANobody-59/Storm-Chaser
+
+**Bugs and ideas:** https://github.com/ANobody-59/Storm-Chaser/issues (for bugs, attach `vise.log` from your VISE folder)
 
 **Credits:** A Nobody (creator). Code by Claude (Anthropic) and its subagents. Barlow fonts by The Barlow Project Authors (SIL Open Font License). Built on VISE.
 

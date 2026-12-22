@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in Storm Chaser doesn't work or crashes the game.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The more of this you fill in, the faster it gets fixed.
+  - type: input
+    id: mod_version
+    attributes:
+      label: Storm Chaser version
+      placeholder: e.g. v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: vise_version
+    attributes:
+      label: VISE version and game build
+      placeholder: e.g. VISE 0.9.1, GTA VI 1.0.2.1
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part?
+      options:
+        - Storms / weather
+        - Tornadoes
+        - Filming / LIVE overlay / payouts
+        - Chaser HQ / menus
+        - Chase vehicles / delivery
+        - Van radar
+        - Wind, knockdowns, debris
+        - Sirens
+        - People and traffic panic
+        - Twitch chat
+        - Crash / game closes
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Start a storm with F9
+        2. Drive into the eye wall
+        3. ...
+  - type: textarea
+    id: log
+    attributes:
+      label: vise.log
+      description: Attach `vise.log` from your VISE folder (drag the file in), or paste the lines around the problem. Lines starting with `storm_` help most.
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or a short clip
+      description: Optional, but very helpful for anything visual.
+  - type: textarea
+    id: other_mods
+    attributes:
+      label: Other mods you run
+      description: Optional. Other VISE scripts or plugins, trainers, ENBs, frame generation on or off.
