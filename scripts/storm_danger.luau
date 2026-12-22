@@ -72,7 +72,7 @@ local HAND_SHAKE = 0xEC6AA82D - 0x100000000 -- joaat("HAND_SHAKE") as a signed i
 local RAGDOLL_EXPLOSION = 0xDD91088F         -- ragdoll type "explosion" (NPCs)
 -- The player falls over with a plain ragdoll: "explosion" plays the blast reaction,
 -- which flung the player high into the air on every knockdown.
-local PLAYER_RAGDOLLS = { 0xE7A8CDF1, 0x4349E22B, RAGDOLL_EXPLOSION } -- "script", "relax", fallback
+local PLAYER_RAGDOLLS = { 0x4349E22B, RAGDOLL_EXPLOSION } -- "relax" (limp fall), fallback. Not "script" (0xE7A8CDF1): it T-poses the player.
 
 -- ---------------------------------------------------------------------------
 
