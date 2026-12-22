@@ -20,6 +20,8 @@ local PhoneApp = require("phone_app") -- for its live canvas
 
 local TAG = "storm_radar: "
 local N = vise.native.call
+local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
+local prof = Perf.new(TAG)
 local A = "storm_chaser_assets/"
 
 local CANVAS_W, CANVAS_H = 128, 128
@@ -173,6 +175,34 @@ end
 
 local sweep_t = 0.0
 
+-- What never changes per 2x2 block (worked out once instead of every redraw): inside
+-- the radar circle or not, on a range ring / the cross, and the block's angle for the
+-- sweep glow. kind: 0 outside, 1 inside, 2 inside on a ring or the cross.
+local BLOCKS = (CANVAS_W // 2) * (CANVAS_H // 2)
+local pre = { built = false, ang = buffer.create(BLOCKS * 4), kind = buffer.create(BLOCKS) }
+local function build_pre()
+    local i = 0
+    for cy = 0, CANVAS_H - 1, 2 do
+        local dy = MAP_CY - cy - 0.5
+        for cx = 0, CANVAS_W - 1, 2 do
+            local dx = cx + 0.5 - MAP_CX
+            local rr2 = dx * dx + dy * dy
+            local k = 0
+            if rr2 <= MAP_R * MAP_R then
+                k = 1
+                local rr = math.sqrt(rr2)
+                if (rr % (MAP_R / 3)) < 1.2 or math.abs(dx) < 0.8 or math.abs(dy) < 0.8 then
+                    k = 2
+                end
+                buffer.writef32(pre.ang, i * 4, math.atan2(dx, dy) % (math.pi * 2))
+            end
+            buffer.writeu8(pre.kind, i, k)
+            i += 1
+        end
+    end
+    pre.built = true
+end
+
 local function render(px: number, py: number, fx: number, fy: number, range_m: number)
     if canvas == nil or not canvas:is_valid() then
         return
@@ -189,21 +219,27 @@ local function render(px: number, py: number, fx: number, fy: number, range_m: n
     end
     local scale = range_m / MAP_R
     local outside = rgba(10, 12, 20)
+    if not pre.built then
+        build_pre()
+    end
+    local kinds, angs = pre.kind, pre.ang
+    local two_pi = math.pi * 2
+    local bi = -1
     -- 2x2 blocks keep the loop inside the script's per-tick budget.
     for cy = 0, CANVAS_H - 1, 2 do
         local row = cy * CANVAS_W
         local dy = MAP_CY - cy - 0.5
         for cx = 0, CANVAS_W - 1, 2 do
+            bi += 1
             local dx = cx + 0.5 - MAP_CX
-            local rr2 = dx * dx + dy * dy
+            local kind = buffer.readu8(kinds, bi)
             local packed: number
-            if rr2 > MAP_R * MAP_R then
+            if kind == 0 then
                 packed = outside
             else
                 local r, g, b = BG_R, BG_G, BG_B
                 -- sweep glow trailing the line
-                local ang = math.atan2(dx, dy) % (math.pi * 2)
-                local behind = (sweep - ang) % (math.pi * 2)
+                local behind = (sweep - buffer.readf32(angs, bi * 4)) % two_pi
                 if behind < 0.9 then
                     local k = 1 - behind / 0.9
                     g += 46 * k
@@ -211,9 +247,7 @@ local function render(px: number, py: number, fx: number, fy: number, range_m: n
                     r += 8 * k
                 end
                 -- range rings and cross
-                local rr = math.sqrt(rr2)
-                local ring = (rr % (MAP_R / 3))
-                if ring < 1.2 or math.abs(dx) < 0.8 or math.abs(dy) < 0.8 then
+                if kind == 2 then
                     r += 22; g += 40; b += 36
                 end
                 if storm.active then
@@ -368,7 +402,7 @@ if not vise.native.available() then
 end
 vise.log(TAG .. "loaded")
 
-vise.on_tick(function(dt: number)
+local function tick(dt: number)
     dt = clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     ensure_canvas(dt)
     storm.seen += dt
@@ -444,6 +478,7 @@ vise.on_tick(function(dt: number)
         redraw_t = 0
     end
     open = want_open
+    Perf.mark(prof, "phone_check")
     if not open then
         return
     end
@@ -471,11 +506,19 @@ vise.on_tick(function(dt: number)
     end
     player.range += (want - player.range) * math.min(1, dt * 1.5)
 
+    Perf.mark(prof, "player")
     redraw_t -= dt
     if redraw_t <= 0 then
         redraw_t = 1 / REDRAW_HZ
         render(player.x, player.y, player.fx, player.fy, player.range)
+        Perf.mark(prof, "render")
     end
+end
+
+vise.on_tick(function(dt: number)
+    Perf.start(prof)
+    tick(dt)
+    Perf.finish(prof)
 end)
 
 -- Station HUD ---------------------------------------------------------------------------

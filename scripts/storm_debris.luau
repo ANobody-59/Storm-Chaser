@@ -1,7 +1,8 @@
 --!strict
 -- STORM DEBRIS for the Storm Chaser mod (GTA VI 1.0.2.1, VISE 0.6.2+)
 --
--- Light debris (bin bags, cardboard, plastic chairs, buckets, parasols, cones...)
+-- Light debris (bin bags, cardboard, plastic chairs, buckets, cones...)
+-- (No table umbrellas: that model is static and just stood in the road.)
 -- is torn up and whipped around in the eye wall of a Storm Chaser storm. It
 -- swirls counter-clockwise around the storm's centre, with lift and gusts, and
 -- some of it flies right past you.
@@ -60,13 +61,17 @@ local MODELS: { { name: string, hash: string } } = {
     { name = "prop_am_beach_bucket_01a", hash = "0x78E8F1CD860C6CB4" }, -- vise-validate: model-hash
     { name = "prop_am_barrel_plastic_crushed_01a", hash = "0xAB73C06A3D2E13CD" }, -- vise-validate: model-hash
     { name = "prop_am_beach_safety_sign_01a", hash = "0x87AC87A3E08E5B0A" }, -- vise-validate: model-hash
-    { name = "prop_am_parasol_01a", hash = "0x34D5CBBD0AFFB61F" }, -- vise-validate: model-hash
     { name = "prop_am_ice_cooler_01a", hash = "0xEE6D92F1365975D9" }, -- vise-validate: model-hash
     { name = "prop_am_roadcone_01a", hash = "0x3505FBFE0F42198F" }, -- vise-validate: model-hash
 }
 
 local TAG = "storm_debris: "
 local N = vise.native.call
+local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
+local prof = Perf.new(TAG)
+-- Searches for asked-for props (OBJECT::GET_CLOSEST_OBJECT_OF_TYPE walks the object
+-- pool) and delete retries are spread over frames: at most this many of each a tick.
+local FINDS_PER_TICK = 4
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -118,7 +123,12 @@ local function delete(h: string)
 end
 
 local function retry_deletes()
+    local budget = FINDS_PER_TICK
     for i = #doomed, 1, -1 do
+        if budget <= 0 then
+            break
+        end
+        budget -= 1
         local d = doomed[i]
         if not exists(d.h) then
             table.remove(doomed, i)
@@ -270,16 +280,29 @@ local function clear_all()
     table.clear(pending)
 end
 
+-- Round-robin cursors: which entry the capped search starts from this tick.
+local reap_rr, find_rr = 0, 0
+
 local function reap_tick(dt: number)
-    for i = #reap, 1, -1 do
-        local q = reap[i]
+    for _, q in ipairs(reap) do
         q.t += dt
+    end
+    local n = #reap
+    local looks = math.min(n, FINDS_PER_TICK)
+    local gone: { any } = {}
+    for k = 1, looks do
+        local q = reap[(reap_rr + k - 1) % n + 1]
         local ok, h = pcall(N, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
             q.x, q.y, q.z, 1.5, q.model, 0, false)
         if ok and type(h) == "string" and exists(h) and not owned[h] then
             delete(h)
-            table.remove(reap, i)
-        elseif q.t > 4 then
+            table.insert(gone, q)
+        end
+    end
+    reap_rr += looks
+    for i = n, 1, -1 do
+        local q = reap[i]
+        if q.t > 4 or table.find(gone, q) ~= nil then
             table.remove(reap, i)
         end
     end
@@ -369,11 +392,21 @@ local function launch(h: string, near: boolean, px: number, py: number, pz: numb
 end
 
 local function find_pending(dt: number, px: number, py: number, pz: number)
-    for i = #pending, 1, -1 do
+    -- Every request ages every tick; only FINDS_PER_TICK of them are searched for,
+    -- taking turns (a piece is found a frame or two later than before, at most).
+    local n = #pending
+    local looks = math.min(n, FINDS_PER_TICK)
+    local first = if n > 0 then find_rr % n + 1 else 1
+    find_rr += looks
+    for i = n, 1, -1 do
         local q = pending[i]
         q.t += dt
-        local ok, h = pcall(N, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
-            q.x, q.y, q.z, 1.5, q.model, 0, false)
+        local turn = (i - first) % n < looks
+        local ok, h = false, nil :: any
+        if turn then
+            ok, h = pcall(N, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
+                q.x, q.y, q.z, 1.5, q.model, 0, false)
+        end
         if ok and type(h) == "string" and exists(h) and not owned[h] then
             owned[h] = true
             table.insert(pieces, { h = h, age = 0, lift = 2 + rand() * 4, phase = rand() * 6.28, near = q.near })
@@ -518,7 +551,10 @@ vise.log(TAG .. "loaded; waiting for Storm Chaser storms")
 local FX_ASSET = 0xC27BFEA1 -- joaat("core")
 local funnel = {
     on = false,
-    fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number, miss: number? } },
+    -- s: per-emitter scale factor; due: earliest start time; p1-p3/w1-w3: phases and
+    -- rates of a slow personal drift, so no two emitters move or puff in step.
+    fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number, miss: number?,
+        s: number, due: number, p1: number, p2: number, p3: number, w1: number, w2: number, w3: number } },
     arms = 5, levels = 16, dust = 3, debris = 10, cloud = 10, frame = 0,
     smoke = vise.joaat("veh_engine_smoke_plane"),
     dirt = vise.joaat("veh_air_downwash_dirt"),
@@ -548,6 +584,16 @@ function funnel.start(fx: number, x: number, y: number, z: number, scale: number
         return h
     end
     return 0
+end
+
+-- A new emitter entry with its own random scale, start time and drift.
+function funnel.entry(arm: number, lv: number, kind: string)
+    return {
+        h = 0, arm = arm, lv = lv, kind = kind, j = rand(), k = rand(),
+        s = 0.85 + 0.3 * rand(), due = 0,
+        p1 = rand() * math.pi * 2, p2 = rand() * math.pi * 2, p3 = rand() * math.pi * 2,
+        w1 = 0.35 + 0.5 * rand(), w2 = 0.35 + 0.5 * rand(), w3 = 0.5 + 0.7 * rand(),
+    }
 end
 
 function funnel.stop_all()
@@ -640,22 +686,37 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
         funnel.frame = 0
         for arm = 1, funnel.arms do
             for lv = 1, funnel.levels do
-                table.insert(funnel.fx, { h = 0, arm = arm, lv = lv, kind = "wall", j = rand(), k = rand() })
+                table.insert(funnel.fx, funnel.entry(arm, lv, "wall"))
             end
         end
         -- a solid core up the middle, so up close you don't see through a hollow cone
         -- (its two sides looked like two tornadoes)
         for lv = 1, funnel.levels do
-            table.insert(funnel.fx, { h = 0, arm = 0, lv = lv, kind = "core", j = rand(), k = rand() })
+            table.insert(funnel.fx, funnel.entry(0, lv, "core"))
         end
         for i = 1, funnel.dust do
-            table.insert(funnel.fx, { h = 0, arm = i, lv = 0, kind = "dust", j = rand(), k = rand() })
+            table.insert(funnel.fx, funnel.entry(i, 0, "dust"))
         end
         for i = 1, funnel.debris do
-            table.insert(funnel.fx, { h = 0, arm = i, lv = 0, kind = "debris", j = rand(), k = rand() })
+            table.insert(funnel.fx, funnel.entry(i, 0, "debris"))
         end
         for i = 1, funnel.cloud do
-            table.insert(funnel.fx, { h = 0, arm = i, lv = 0, kind = "cloud", j = rand(), k = rand() })
+            table.insert(funnel.fx, funnel.entry(i, 0, "cloud"))
+        end
+        -- Stagger the starts over ~2.2 s in a shuffled order. Emitters started in the
+        -- same frame run their emission cycles in lock-step, so whole levels/arms swelled
+        -- and faded together and their puffs stacked into dark beads up the column.
+        local n0 = #funnel.fx
+        local order = table.create(n0, 0)
+        for i = 1, n0 do
+            order[i] = i
+        end
+        for i = n0, 2, -1 do
+            local r = math.floor(rand() * i) + 1
+            order[i], order[r] = order[r], order[i]
+        end
+        for slot, idx in ipairs(order) do
+            funnel.fx[idx].due = funnel.t + 0.05 + 2.2 * (slot - 1) / n0 + 0.04 * rand()
         end
     end
     local started = 0
@@ -674,6 +735,8 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 pcall(N, "GRAPHICS::REMOVE_PARTICLE_FX", "i32->", check.h)
                 check.h = 0
                 check.miss = 0
+                -- restart on its own, a random moment later, never in step with others
+                check.due = funnel.t + 0.2 + 0.8 * rand()
             end
         else
             check.miss = 0
@@ -695,10 +758,15 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 local share = (e.lv - 1) / (funnel.levels - 1)
                 local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
                 local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
-                local wob = (rb + (rt - rb) * share ^ 2.2) * 0.25
-                x = cx + lean + math.cos(funnel.t * 3 + e.lv) * wob
-                y = cy + lean2 + math.sin(funnel.t * 3 + e.lv) * wob
-                z = funnel.ground - 6 + share * (height + 6)
+                -- each core puff circles at its own rate and phase (they all used to turn
+                -- together at one speed and sit at fixed heights, so they stacked into beads),
+                -- never slower than ~2 m/s so the emitter keeps trailing smoke steadily
+                local wob = math.max((rb + (rt - rb) * share ^ 2.2) * 0.25, 2)
+                local ca = funnel.t * (2.4 + 1.2 * e.j) + e.p1
+                local band = (height + 6) / funnel.levels
+                x = cx + lean + math.cos(ca) * wob
+                y = cy + lean2 + math.sin(ca) * wob
+                z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.2 + math.sin(funnel.t * e.w3 + e.p3) * band * 0.35
                 scale = 9 + 14 * share ^ 1.2
             elseif e.kind == "debris" then
                 -- a wider, slower debris cloud rolling round the base
@@ -728,8 +796,16 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.4 + math.sin(funnel.t * 1.3 + e.arm * 2.4 + e.lv) * 3
                 scale = 8 + 12 * share ^ 1.2
             end
+            -- a slow personal drift of +-1.5 m (more vertically) on every emitter so puffs
+            -- from neighbours never land on the same spot in the same rhythm
+            if e.kind ~= "dust" then
+                x += math.sin(funnel.t * e.w1 + e.p1) * 1.5
+                y += math.sin(funnel.t * e.w2 + e.p2) * 1.5
+                z += math.sin(funnel.t * e.w3 * 0.7 + e.p2 + e.p3) * 2
+            end
+            scale *= e.s
             if e.h <= 0 then
-                if can_start and started < 10 then -- a few new ones a frame
+                if can_start and started < 3 and funnel.t >= e.due then -- a few new ones a frame, staggered
                     e.h = funnel.start(if e.kind == "dust" then funnel.dirt else funnel.smoke, x, y, z, scale)
                     started += 1
                 end
@@ -745,7 +821,7 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 live += 1
             end
         end
-        if live > 0 and started == 0 then
+        if live > 0 and (live == #funnel.fx or funnel.t > 5) then
             funnel.said = true
             vise.log(string.format(TAG .. "tornado funnel: %d of %d effects running", live, #funnel.fx))
         end
@@ -754,7 +830,7 @@ end
 
 local was_on = false
 
-vise.on_tick(function(dt: number)
+local function tick(dt: number)
     dt = clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     clock += dt
     if #reap > 0 then
@@ -763,12 +839,14 @@ vise.on_tick(function(dt: number)
     if #doomed > 0 then
         retry_deletes()
     end
+    Perf.mark(prof, "cleanup")
     do
         local _, fx, fy, fz = player_pos()
         if fx ~= 0 or fy ~= 0 then
             funnel.tick(dt, fx, fy, fz)
         end
     end
+    Perf.mark(prof, "funnel")
 
     -- No word from storm_chaser for 3 s counts as no storm.
     local heard = storm.active and (clock - heard_at) < 3
@@ -821,14 +899,23 @@ vise.on_tick(function(dt: number)
     if spawn_t <= 0 then
         spawn_t = if storm.tornado then CONFIG.tornado_spawn_every_s else CONFIG.spawn_every_s
         try_spawn(px, py, pz)
+        Perf.mark(prof, "spawn")
     end
     find_pending(dt, px, py, pz)
+    Perf.mark(prof, "find")
     if storm.tornado then
         steer_tornado(dt, px, py, pz)
     else
         steer(dt, px, py)
         push_vehicle(dt, ped :: string, px, py)
     end
+    Perf.mark(prof, "steer")
+end
+
+vise.on_tick(function(dt: number)
+    Perf.start(prof)
+    tick(dt)
+    Perf.finish(prof)
 end)
 
 vise.on_unload(function(reason: string)

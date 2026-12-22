@@ -62,7 +62,8 @@ local CONFIG = {
     stuck_check_s = 5,          -- progress is checked this often
     stuck_min_move_m = 3,       -- less than this per check counts as stuck
     stuck_s = 20,               -- stuck this long: fallback (park near you)
-    give_up_s = 60,             -- still not there after this long: fallback
+    give_up_s = 60,             -- still not there after this long: fallback (hard cap; the
+                                -- usual limit is the start distance at half cruise speed + 15 s)
     too_far_m = 450,            -- you're this far from the vehicle: fallback
 
     model_timeout_s = 8,        -- vehicle model load
@@ -70,7 +71,11 @@ local CONFIG = {
     spawn_busy_s = 5,           -- _CREATE_VEHICLE queue busy this long: give up on that spot
     find_timeout_s = 5,         -- vehicle made but not found
     ped_create_s = 3,           -- _CREATE_PED not accepted this long: no driver
-    ped_find_s = 6,             -- driver made but not found
+    ped_find_s = 4,             -- driver made but not found this long: park it instead
+    ped_find_r = 3.5,           -- the new driver must stand this close to where it was made
+    seat_check_s = 1.5,         -- driver not in the driver's seat after this long: park it instead
+    closing_s = 20,             -- not 15 m closer to you in this long: park it instead
+    closing_m = 15,
     exit_timeout_s = 5,         -- driver still in the seat after this long: pulled out
     walker_far_m = 50,          -- the walking driver is deleted this far away (and out of view)
     walker_max_s = 90,          -- ...or after this long regardless
@@ -159,6 +164,38 @@ local function player(): (string?, number, number, number)
     return me, x, y, z
 end
 
+-- The player's ped (as of this tick). Nothing in this script may ever task, warp,
+-- flag, clear or delete it: a ped that is, or might be, the player is left alone.
+-- (Handles of the same ped can compare unequal, e.g. after a character swap, so the
+-- game is asked as well; if it can't answer, the ped counts as the player.)
+local cur_me: string? = nil
+local function is_player(h: any): boolean
+    if type(h) ~= "string" then
+        return false
+    end
+    if cur_me ~= nil and h == cur_me then
+        return true
+    end
+    local okm, me = pcall(N, "PLAYER::PLAYER_PED_ID", "->h")
+    if okm and h == me then
+        return true
+    end
+    local okp, isp = pcall(N, "PED::IS_PED_A_PLAYER", "h->b", h)
+    return not okp or isp ~= false
+end
+
+-- A ped of ours we may give orders to: exists and is not the player.
+local function ours(h: any): boolean
+    if not exists(h) then
+        return false
+    end
+    if is_player(h) then
+        warn_once("player_guard", "refused to touch the player's ped (it was taken for the driver)")
+        return false
+    end
+    return true
+end
+
 -- On screen = inside the camera's view (walls are not considered).
 local scr_x, scr_y = buffer.create(16), buffer.create(16)
 local function on_screen(x: number, y: number, z: number): boolean
@@ -228,7 +265,7 @@ end
 
 -- Takes a ped out of any vehicle at once and deletes it.
 local function delete_ped(h: string?)
-    if not exists(h) then
+    if not ours(h) then
         return
     end
     local p = h :: string
@@ -248,6 +285,73 @@ local function delete_vehicle(h: string?)
     local v = h :: string
     pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", v, true, true)
     call("VEHICLE::DELETE_VEHICLE", "buf->", buffer.fromstring(v))
+end
+
+-- Who sits in a vehicle's driver's seat (nil = nobody).
+local function driver_of(v: string?): string?
+    if not exists(v) then
+        return nil
+    end
+    local ok, d = pcall(N, "VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", v, -1)
+    if ok and exists(d) then
+        return d
+    end
+    return nil
+end
+
+-- Peds made by VISE::_CREATE_PED can arrive hidden (see VISE npc_director).
+local function show_ped(p: string)
+    if not ours(p) then
+        return
+    end
+    pcall(N, "ENTITY::SET_ENTITY_VISIBLE", "h,b->", p, true)
+    pcall(N, "ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", p, 255, false)
+end
+
+-- Gets our driver (and only ours: never the player, never a stranger of another
+-- model) out of the vehicle's driver's seat for good, so nobody is left in it,
+-- visible or not, when the vehicle is moved or handed over. Delete first; a ped the
+-- game won't delete is put on the pavement beside the vehicle and walks off.
+-- Returns true when the seat is free (or holds the player).
+local walkers: { { ped: string, t: number } } = {}
+local function clear_driver_seat(j: any, why: string): boolean
+    local v = j.veh
+    local list: { string } = {}
+    if ours(j.ped) then
+        table.insert(list, j.ped)
+    end
+    j.ped = nil
+    local d = driver_of(v)
+    if d ~= nil and d ~= list[1] and ours(d) and j.ped_model ~= nil then
+        local okm, m = pcall(N, "ENTITY::GET_ENTITY_MODEL", "h->u64", d)
+        if okm and type(m) == "string" and string.upper(m) == string.upper(j.ped_model) then
+            table.insert(list, d)
+        end
+    end
+    for _, p in ipairs(list) do
+        delete_ped(p)
+    end
+    local seat = driver_of(v)
+    if seat == nil or is_player(seat) then
+        return true
+    end
+    -- still someone in the seat: one of ours (delete refused or deferred) gets put out
+    for _, p in ipairs(list) do
+        if exists(p) and exists(v) then
+            local vx, vy, vz = pos_of(v)
+            if vx ~= nil then
+                local fx, fy = forward_of(v)
+                -- left of the vehicle (driver's side), 3 m out
+                call("ENTITY::SET_ENTITY_COORDS", "h,v3,b,b,b,b,f32->", p, (vx :: number) - fy * 3.0, vy + fx * 3.0, vz, false, false, false, false, 0.0)
+            end
+            show_ped(p)
+            table.insert(walkers, { ped = p, t = 0 })
+        end
+    end
+    seat = driver_of(v)
+    local free = seat == nil or is_player(seat)
+    vise.log(string.format(TAG .. "[%d] driver's seat %s after clearing it (%s)", j.id, if free then "free" else "STILL TAKEN", why))
+    return free
 end
 
 -- The game's own nearby lists (same reading as storm_danger.luau): a managed
@@ -350,6 +454,12 @@ local function pick_driver_model(me: string): (string?, string)
         end
     end
     local found: { string } = {}
+    -- never your own model: the driver must not be taken for you, or you for it
+    local okpm, pm = pcall(N, "ENTITY::GET_ENTITY_MODEL", "h->u64", me)
+    local mine = if okpm and type(pm) == "string" then string.upper(pm) else ""
+    local function fits(m: string?): boolean
+        return m ~= nil and string.upper(m) ~= mine and is_ped_model(m)
+    end
     local vehicles = nearby("PED::GET_PED_NEARBY_VEHICLES", me)
     for i, v in ipairs(vehicles) do
         if i > 16 or #found >= 4 then
@@ -359,8 +469,8 @@ local function pick_driver_model(me: string): (string?, string)
             local ok, d = pcall(N, "VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", v, -1)
             if ok and type(d) == "string" and #d == 16 then
                 local m = usable_civilian(d, me)
-                if m ~= nil and is_ped_model(m) then
-                    table.insert(found, m)
+                if fits(m) then
+                    table.insert(found, m :: string)
                 end
             end
         end
@@ -373,8 +483,8 @@ local function pick_driver_model(me: string): (string?, string)
             break
         end
         local m = usable_civilian(p, me)
-        if m ~= nil and is_ped_model(m) then
-            table.insert(found, m)
+        if fits(m) then
+            table.insert(found, m :: string)
         end
     end
     if #found > 0 then
@@ -406,7 +516,7 @@ local function closest_ped(x: number, y: number, z: number, r: number): string?
         return nil
     end
     local h = buffer.readstring(ped_out, 0, 16)
-    if exists(h) then
+    if exists(h) and not is_player(h) then
         return h
     end
     return nil
@@ -417,7 +527,6 @@ end
 -- ---------------------------------------------------------------------------
 
 local job: any = nil
-local walkers: { { ped: string, t: number } } = {}
 local pending: any = nil           -- order from the event, taken in the next tick
 local pending_cancel = false
 local next_id = 1
@@ -536,9 +645,9 @@ local function start_search(j: any, kind: string, why: string, me: string, px: n
         j.mode = "near"
         j.fallback = true
         j.reason = why
-        -- the driver can't stay in a vehicle that gets moved
-        delete_ped(j.ped)
-        j.ped = nil
+        -- the driver can't stay in a vehicle that gets moved (and nobody may be left
+        -- in the seat when you walk up and get in)
+        clear_driver_seat(j, why)
     end
     set_phase(j, "search", kind .. ": " .. why)
 end
@@ -548,6 +657,7 @@ local function move_vehicle(v: string, x: number, y: number, z: number, h: numbe
     pcall(N, "STREAMING::REQUEST_COLLISION_AT_COORD", "v3->", x, y, z)
     call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", v, x, y, z + 0.5, false, false, false, 0.0)
     call("ENTITY::SET_ENTITY_HEADING", "h,f32->", v, h)
+    pcall(N, "VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY", "h,b,i32,b->b", v, true, 0, true)
 end
 
 -- Tells the main script the vehicle is ready (once the driver is out of it).
@@ -567,6 +677,9 @@ local function announce_arrived(j: any)
         if vx ~= nil then
             d = flat(vx, vy, px, py)
         end
+        local seat = driver_of(v)
+        vise.log(string.format(TAG .. "[%d] handed over: driver's seat %s, doors unlocked", j.id,
+            if seat == nil then "free" elseif is_player(seat) then "yours" else "TAKEN by a ped"))
     end
     status(j, "arrived", { reason = j.arrive_reason, fallback = j.fallback == true, dist = d, eta_s = 0 })
 end
@@ -795,35 +908,61 @@ function PH.driver_load(j: any, dt: number, me: string, px: number, py: number, 
 end
 
 function PH.driver_find(j: any, dt: number, me: string, px: number, py: number, pz: number)
+    if not exists(j.veh) then
+        j.veh = nil
+        start_search(j, "near", "the vehicle vanished before the driver got in", me, px, py, pz)
+        return
+    end
     j.poll = (j.poll or 0) - dt
     if j.poll > 0 then
         return
     end
     j.poll = 0.25
+    -- The create call hands back no handle: the new ped is the one of the asked-for
+    -- model standing where it was made, not in a vehicle, not there before, and
+    -- never the player.
     local p = closest_ped(j.px_spawn, j.py_spawn, j.pz_spawn, 4.0)
-    if p ~= nil and p ~= j.ped_pre and p ~= me then
+    local why_not: string? = nil
+    if p == nil then
+        why_not = "nobody there"
+    elseif p == j.ped_pre then
+        why_not = "only the ped that was there before"
+    elseif is_player(p) then
+        why_not = "that is you"
+    else
         local okm, m = pcall(N, "ENTITY::GET_ENTITY_MODEL", "h->u64", p)
-        if okm and type(m) == "string" and string.upper(m) == string.upper(j.ped_model) then
-            if not exists(j.veh) then
-                j.ped = p
-                start_search(j, "near", "the vehicle vanished before the driver got in", me, px, py, pz)
-                return
-            end
-            j.ped = p
-            pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", p, true, true)
-            call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", p, true)
-            call("PED::SET_PED_KEEP_TASK", "h,b->", p, true)
-            call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", p, j.veh, -1)
-            pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.veh, true, true, false)
-            release_model(j.ped_model)
-            j.ped_requested = false
-            j.drive_t = 0
-            set_phase(j, "drive", "driver seated")
-            return
+        local qx, qy, qz = pos_of(p)
+        local oki, inside = pcall(N, "PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", p, false, false, false)
+        if not okm or type(m) ~= "string" or string.upper(m) ~= string.upper(j.ped_model) then
+            why_not = "a ped of another model"
+        elseif qx == nil or flat(qx :: number, qy, j.px_spawn, j.py_spawn) > CONFIG.ped_find_r or math.abs(qz - j.pz_spawn) > 4 then
+            why_not = "a ped too far from the spot"
+        elseif not oki or inside ~= false then
+            why_not = "a ped already in a vehicle"
         end
     end
+    if why_not == nil and p ~= nil then
+        j.ped = p
+        show_ped(p)
+        pcall(N, "ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", p, true, true)
+        call("PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", "h,b->", p, true)
+        call("PED::SET_PED_KEEP_TASK", "h,b->", p, true)
+        call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", p, j.veh, -1)
+        pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.veh, true, true, false)
+        release_model(j.ped_model)
+        j.ped_requested = false
+        j.drive_t = 0
+        -- how long the drive may take: the start distance at half cruise speed + 15 s
+        local vx, vy = pos_of(j.veh)
+        local d0 = if vx ~= nil then flat(vx :: number, vy, px, py) else CONFIG.far_max_m
+        j.give_up = math.min(CONFIG.give_up_s, d0 / (CONFIG.cruise_mps * 0.5) + 15)
+        j.mark_d, j.mark_t = d0, 0
+        set_phase(j, "drive", string.format("driver found and put in the seat; %.0f m from you, %.0f s allowed", d0, j.give_up))
+        return
+    end
+    j.why_not = why_not
     if j.t > CONFIG.ped_find_s then
-        start_search(j, "near", "the driver was made but not found", me, px, py, pz)
+        start_search(j, "near", "the driver was made but not found (" .. tostring(j.why_not) .. ")", me, px, py, pz)
     end
 end
 
@@ -839,6 +978,9 @@ local function target_near(px: number, py: number, pz: number): (number, number,
 end
 
 local function drive_task(j: any, speed: number)
+    if not ours(j.ped) then
+        return
+    end
     call("TASK::TASK_VEHICLE_DRIVE_TO_COORD", "h,h,v3,f32,i32,u64,i32,f32,f32->",
         j.ped, j.veh, j.tx, j.ty, j.tz, speed, 0, 0, CONFIG.drive_flags, CONFIG.stop_m, 5.0)
     j.task_speed = speed
@@ -862,17 +1004,30 @@ function PH.drive(j: any, dt: number, me: string, px: number, py: number, pz: nu
         finish_arrived(j, "you got in on the way")
         return
     end
-    local okd, dead = pcall(N, "PED::IS_PED_DEAD_OR_DYING", "h,b->b", j.ped, true)
-    if not exists(j.ped) or (okd and dead == true) then
-        start_search(j, "near", "the driver was killed or vanished", me, px, py, pz)
+    if not ours(j.ped) then
+        start_search(j, "near", "the driver vanished (or was the wrong ped)", me, px, py, pz)
         return
     end
-    if j.t > 1.0 then
-        local oks, seat = pcall(N, "VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", j.veh, -1)
-        if oks and seat ~= j.ped then
-            start_search(j, "near", "the driver left the vehicle", me, px, py, pz)
+    local okd, dead = pcall(N, "PED::IS_PED_DEAD_OR_DYING", "h,b->b", j.ped, true)
+    if okd and dead == true then
+        start_search(j, "near", "the driver was killed", me, px, py, pz)
+        return
+    end
+    if not j.shown and j.t > 0.5 then
+        -- once more after the warp into the seat, and say what the game reported
+        j.shown = true
+        local okvis, vis = pcall(N, "ENTITY::IS_ENTITY_VISIBLE", "h->b", j.ped)
+        show_ped(j.ped)
+        vise.log(string.format(TAG .. "[%d] driver visible before the fix-up: %s", j.id, if okvis then tostring(vis) else "unknown"))
+    end
+    if j.t > CONFIG.seat_check_s then
+        local seat = driver_of(j.veh)
+        if seat ~= j.ped then
+            start_search(j, "near", if seat == nil then "the driver is not in the driver's seat" else "someone else is in the driver's seat", me, px, py, pz)
             return
         end
+    elseif j.t < 0.5 then
+        return -- let the warp into the seat settle before the first drive order
     end
     local vx, vy, vz = pos_of(j.veh)
     if vx == nil then
@@ -920,7 +1075,20 @@ function PH.drive(j: any, dt: number, me: string, px: number, py: number, pz: nu
         start_search(j, "near", "the driver got stuck", me, px, py, pz)
         return
     end
-    if j.drive_t > CONFIG.give_up_s then
+    -- getting closer to you? (if not, re-order once, then park it near you instead)
+    if dplayer <= (j.mark_d or math.huge) - CONFIG.closing_m then
+        j.mark_d, j.mark_t, j.re_closing = dplayer, j.drive_t, false
+    elseif j.drive_t - (j.mark_t or 0) > CONFIG.closing_s * 0.5 and not j.re_closing then
+        j.re_closing = true
+        j.force_task = true
+        j.retask = 0
+        vise.log(string.format(TAG .. "[%d] not getting closer (%.0f m); driving order given again", j.id, dplayer))
+    end
+    if j.drive_t - (j.mark_t or 0) > CONFIG.closing_s then
+        start_search(j, "near", string.format("the driver was not getting closer (%.0f m from you)", dplayer), me, px, py, pz)
+        return
+    end
+    if j.drive_t > (j.give_up or CONFIG.give_up_s) then
         start_search(j, "near", "the driver took too long", me, px, py, pz)
         return
     end
@@ -938,7 +1106,7 @@ function PH.drive(j: any, dt: number, me: string, px: number, py: number, pz: nu
 end
 
 function PH.stop(j: any, dt: number, me: string, px: number, py: number, pz: number)
-    if not exists(j.veh) or not exists(j.ped) then
+    if not exists(j.veh) or not ours(j.ped) then
         start_search(j, "near", "lost the vehicle or driver while stopping", me, px, py, pz)
         return
     end
@@ -952,7 +1120,7 @@ function PH.stop(j: any, dt: number, me: string, px: number, py: number, pz: num
 end
 
 function PH.exit(j: any, dt: number, me: string, px: number, py: number, pz: number)
-    if not exists(j.ped) then
+    if not ours(j.ped) then
         j.ped = nil
         announce_arrived(j)
         set_phase(j, "linger", "driver gone")
@@ -972,6 +1140,18 @@ function PH.exit(j: any, dt: number, me: string, px: number, py: number, pz: num
     if not out then
         vise.log(string.format(TAG .. "[%d] driver did not get out; pulled out", j.id))
         call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", j.ped, false, false)
+        local oki2, inside2 = pcall(N, "PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", j.ped, false, false, false)
+        if not oki2 or inside2 ~= false then
+            -- still sitting there: removed, so the seat is free for you
+            clear_driver_seat(j, "the driver would not get out")
+            if exists(j.veh) then
+                pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.veh, true, true, false)
+                call("VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", j.veh, 1)
+            end
+            announce_arrived(j)
+            set_phase(j, "linger", "driver removed")
+            return
+        end
     end
     if exists(j.veh) then
         pcall(N, "VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", j.veh, true, true, false)
@@ -991,6 +1171,26 @@ function PH.linger(j: any, dt: number, me: string, px: number, py: number, pz: n
     if not j.entered then
         j.entered = true
         j.engine_t = 1.5
+        j.seat_t = 1.0
+    end
+    -- nobody but you may be left in the driver's seat (an unseen driver there
+    -- would block you getting in)
+    if j.seat_t ~= nil then
+        j.seat_t -= dt
+        if j.seat_t <= 0 then
+            j.seat_t = nil
+            local d = driver_of(j.veh)
+            if d ~= nil and not is_player(d) then
+                vise.log(string.format(TAG .. "[%d] someone is still in the delivered vehicle's driver's seat", j.id))
+                if not clear_driver_seat(j, "after delivery") then
+                    j.seat_t = 2.0 -- try once more a little later
+                    j.seat_tries = (j.seat_tries or 0) + 1
+                    if j.seat_tries >= 2 then
+                        j.seat_t = nil
+                    end
+                end
+            end
+        end
     end
     if j.engine_t ~= nil then
         j.engine_t -= dt
@@ -1079,6 +1279,7 @@ vise.on_tick(function(dt: number)
         end
     end
     local me, px, py, pz = player()
+    cur_me = me
     if me == nil then
         return
     end

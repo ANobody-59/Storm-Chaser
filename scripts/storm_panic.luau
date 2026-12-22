@@ -108,6 +108,8 @@ local CONFIG = {
 
 local TAG = "storm_panic: "
 local N = vise.native.call
+local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
+local prof = Perf.new(TAG)
 local ZERO = string.rep("\0", 16)
 local RAGDOLL_EXPLOSION = 0xDD91088F
 
@@ -268,6 +270,10 @@ local S = {
     said = {} :: { [string]: boolean },
     tasks_given = 0,
     said_nearby = {} :: { [string]: boolean },
+    -- Peds near the storm whose nearby lists are still to be read: one a tick, so the
+    -- once-a-second scan doesn't read all the lists (and look up every entry) in one frame.
+    helper_q = {} :: { string },
+    helper_band = 0.0,
 }
 
 local function first_use(kind: string, how: string)
@@ -814,14 +820,25 @@ local function scan()
     table.sort(helpers, function(a, b)
         return a.d < b.d
     end)
+    table.clear(S.helper_q)
+    S.helper_band = band
     for i = 1, math.min(CONFIG.helper_lists, #helpers) do
-        local hp = helpers[i].h
-        for _, h in ipairs(nearby("PED::GET_PED_NEARBY_PEDS", hp)) do
-            consider(h, false, band)
-        end
-        for _, h in ipairs(nearby("PED::GET_PED_NEARBY_VEHICLES", hp)) do
-            consider(h, true, band)
-        end
+        table.insert(S.helper_q, helpers[i].h)
+    end
+end
+
+-- One queued helper's lists per tick (see S.helper_q).
+local function scan_helper()
+    local hp = table.remove(S.helper_q)
+    if hp == nil or not valid(hp) then
+        return
+    end
+    local band = S.helper_band
+    for _, h in ipairs(nearby("PED::GET_PED_NEARBY_PEDS", hp)) do
+        consider(h, false, band)
+    end
+    for _, h in ipairs(nearby("PED::GET_PED_NEARBY_VEHICLES", hp)) do
+        consider(h, true, band)
     end
 end
 
@@ -915,7 +932,7 @@ local function release_some()
     end
 end
 
-vise.on_tick(function(dt: number)
+local function tick(dt: number)
     dt = math.clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     S.clock += dt
     storm.seen += dt
@@ -932,8 +949,10 @@ vise.on_tick(function(dt: number)
             S.releasing = S.count > 0
             vise.log(TAG .. "no storm (or no word from storm_chaser for 3 s); stopping")
         end
+        table.clear(S.helper_q)
         if S.releasing then
             release_some()
+            Perf.mark(prof, "release")
         end
         return
     end
@@ -947,9 +966,14 @@ vise.on_tick(function(dt: number)
     if S.scan_t <= 0 then
         S.scan_t = CONFIG.scan_every
         scan()
+        Perf.mark(prof, "scan")
+    elseif #S.helper_q > 0 then
+        scan_helper()
+        Perf.mark(prof, "scan_helper")
     end
 
     check_probes()
+    Perf.mark(prof, "probes")
 
     -- Look at the ones that are due (a few per tick).
     local _, band = zone_radii()
@@ -982,11 +1006,18 @@ vise.on_tick(function(dt: number)
         end
     end
 
+    Perf.mark(prof, "eval")
     S.summary_t -= dt
     if S.summary_t <= 0 then
         S.summary_t = 10
         summary()
     end
+end
+
+vise.on_tick(function(dt: number)
+    Perf.start(prof)
+    tick(dt)
+    Perf.finish(prof)
 end)
 
 vise.on_unload(function(reason: string)

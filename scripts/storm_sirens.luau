@@ -57,6 +57,8 @@ local CONFIG = {
 
 local TAG = "storm_sirens: "
 local N = vise.native.call
+local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
+local prof = Perf.new(TAG)
 local NEAR_FILE = "storm_chaser_assets/siren_wail.wav"
 local FAR_FILE = "storm_chaser_assets/siren_wail_far.wav"
 
@@ -389,14 +391,21 @@ local function update_towers(dt: number)
         end
     end
 
+    -- vise.audio.play_at reads (and for .opus decodes) the whole sound file each time
+    -- it starts a sound, on the game's frame: at most one new wail a tick, the
+    -- others start a tick later.
+    local started = false
     for _, t in ipairs(towers) do
         if t.id == nil then
             t.wait -= dt
-            if t.wait <= 0 then
+            if t.wait <= 0 and started then
+                t.wait = 0 -- its turn comes next tick
+            elseif t.wait <= 0 then
                 if not t.placed or misplaced(t) == math.huge or voices >= CONFIG.max_voices then
                     t.wait = 1.0 -- nowhere to stand right now, or too many sirens going
                 elseif wail(t, volume) then
                     if t.id ~= nil then
+                        started = true
                         any_played = true
                         fail_count = 0
                         voices += 1
@@ -464,7 +473,7 @@ if not ok_hud then
     vise.log(TAG .. "no HUD callback (" .. tostring(hud_err) .. "); sirens may run on a few seconds into a pause")
 end
 
-vise.on_tick(function(dt: number)
+local function tick(dt: number)
     hud_frames = 0
     dt = math.clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     if disabled or not CONFIG.enabled or storm.sirens == false then
@@ -492,16 +501,19 @@ vise.on_tick(function(dt: number)
             return
         end
     end
+    Perf.mark(prof, "checks")
     if not read_player() then
         return
     end
     set_listener()
+    Perf.mark(prof, "listener")
 
     if running and running_tornado ~= tornado then
         stop_sirens("storm changed")
     end
     if not running then
         start_sirens(tornado)
+        Perf.mark(prof, "start")
     end
     if paused_stop then
         paused_stop = false
@@ -509,6 +521,13 @@ vise.on_tick(function(dt: number)
         vise.log(TAG .. "resumed")
     end
     update_towers(dt)
+    Perf.mark(prof, "towers")
+end
+
+vise.on_tick(function(dt: number)
+    Perf.start(prof)
+    tick(dt)
+    Perf.finish(prof)
 end)
 
 vise.on_unload(function(_reason: string)

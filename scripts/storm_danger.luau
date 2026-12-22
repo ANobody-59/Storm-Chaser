@@ -65,6 +65,8 @@ local CONFIG = {
 
 local TAG = "storm_danger: "
 local N = vise.native.call
+local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
+local prof = Perf.new(TAG)
 
 local HAND_SHAKE = 0xEC6AA82D - 0x100000000 -- joaat("HAND_SHAKE") as a signed i32
 local RAGDOLL_EXPLOSION = 0xDD91088F         -- ragdoll type "explosion" (NPCs)
@@ -560,7 +562,7 @@ local function tornado_tick(dt: number, ped: string, veh: string?, px: number, p
     end
 end
 
-vise.on_tick(function(dt: number)
+local function tick(dt: number)
     dt = clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     storm.seen += dt
     clock_t += dt
@@ -626,6 +628,7 @@ vise.on_tick(function(dt: number)
         stand_t = 0
     end
 
+    Perf.mark(prof, "player")
     -- Big gusts (eye wall; rarer and weaker in the core).
     local gust = 0.0
     if I >= 0.4 then
@@ -687,6 +690,7 @@ vise.on_tick(function(dt: number)
         pcall(N, "PED::SET_PED_MOVE_RATE_OVERRIDE", "h,f32->", ped, 1.0)
     end
 
+    Perf.mark(prof, "wind")
     -- Lightning aimed at you (core and eye wall).
     if CONFIG.lightning_hits and I >= 0.3 then
         bolt_timer -= dt * (0.4 + I)
@@ -722,14 +726,23 @@ vise.on_tick(function(dt: number)
         end
     end
 
+    Perf.mark(prof, "lightning")
     if storm.tornado then
         tornado_tick(dt, ped, if in_vehicle then veh else nil, px, py, pz)
+        Perf.mark(prof, "tornado")
     elseif #grabbed > 0 then
         table.clear(grabbed)
     end
 
     -- Camera shake that builds toward the eye wall, peaking in gusts.
     set_shake(CONFIG.max_shake * (I * 0.6 + gust * 0.4))
+    Perf.mark(prof, "shake")
+end
+
+vise.on_tick(function(dt: number)
+    Perf.start(prof)
+    tick(dt)
+    Perf.finish(prof)
 end)
 
 vise.on_unload(function(reason: string)

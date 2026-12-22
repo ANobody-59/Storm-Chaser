@@ -26,6 +26,10 @@ local GameUI = require("game_ui")
 
 local TAG = "storm_chaser: "
 local N = vise.native.call
+-- Frame-time logging, off unless switched on in lib/storm_perf.luau.
+-- (One table: this file is close to Luau's 200-local limit.)
+local Perf = { lib = require("storm_perf"), prof = nil :: any, tick = nil :: any }
+Perf.prof = Perf.lib.new(TAG)
 
 -- ---------------------------------------------------------------------------
 -- Tuning
@@ -155,8 +159,38 @@ end
 -- Saved settings and earnings
 -- ---------------------------------------------------------------------------
 
+-- Every vise.storage.set rewrites this script's whole save file on disk (a new file,
+-- flushed, then swapped in) on the game's frame: several milliseconds each. save()
+-- used to make 9 of them in one frame (ending a storm, selling footage: 40-120 ms
+-- hitches in vise.log). Now values are only written when they changed, and at most
+-- one key per frame (persist.step from the tick); persist.flush writes the rest at once
+-- (unload / shutdown).
+local persist = { last = {} :: { [string]: any }, pending = {} :: { [string]: any } }
+function persist.put(key: string, value: any)
+    if persist.last[key] == value then
+        persist.pending[key] = nil
+    else
+        persist.pending[key] = value
+    end
+end
+function persist.step()
+    local key, value = next(persist.pending)
+    if key ~= nil then
+        persist.pending[key] = nil
+        if vise.storage.set(key, value) then
+            persist.last[key] = value
+        end
+    end
+end
+function persist.flush()
+    while next(persist.pending) ~= nil do
+        persist.step()
+    end
+end
+
 local function load(key: string, fallback: any): any
     local v = vise.storage.get(key)
+    persist.last[key] = v
     if v == nil then
         return fallback
     end
@@ -177,6 +211,7 @@ local sirens_on: boolean = load("sirens", true)
 local owned: { [number]: boolean } = { [1] = true }
 do
     local raw = vise.storage.get("owned_vehicles")
+    persist.last.owned_vehicles = raw
     if type(raw) == "string" then
         for n in string.gmatch(raw, "%d+") do
             local i = tonumber(n)
@@ -196,19 +231,24 @@ local best_storm: number = load("best_storm", 0)
 local storms_chased: number = load("storms_chased", 0)
 
 local function save()
-    vise.storage.set("auto_storms", auto_storms)
-    vise.storage.set("show_hud", show_hud)
-    vise.storage.set("hud_right2", hud_right)
-    vise.storage.set("vehicle_pick2", vehicle_pick)
-    local list = {}
+    persist.put("auto_storms", auto_storms)
+    persist.put("show_hud", show_hud)
+    persist.put("hud_right2", hud_right)
+    persist.put("vehicle_pick2", vehicle_pick)
+    local ids: { number } = {}
     for i in pairs(owned) do
-        table.insert(list, tostring(i))
+        table.insert(ids, i)
     end
-    vise.storage.set("owned_vehicles", table.concat(list, ","))
-    vise.storage.set("account", account)
-    vise.storage.set("earned", earned)
-    vise.storage.set("best_storm", best_storm)
-    vise.storage.set("storms_chased", storms_chased)
+    table.sort(ids) -- (pairs order varies; sorted, an unchanged list is never rewritten)
+    local list: { string } = {}
+    for _, v in ipairs(ids) do
+        table.insert(list, tostring(v))
+    end
+    persist.put("owned_vehicles", table.concat(list, ","))
+    persist.put("account", account)
+    persist.put("earned", earned)
+    persist.put("best_storm", best_storm)
+    persist.put("storms_chased", storms_chased)
 end
 
 -- ---------------------------------------------------------------------------
@@ -541,8 +581,20 @@ end
 
 -- Keeping storms over land: the game's water height test says whether a spot is sea
 -- (or a lake). Storms form over land and steer away from water ahead of them.
+-- They also keep off the airports (user request): GTA VI 1.0.2.1 has no ZONE::
+-- natives (VISE docs/re-deep/zones-pathfind-scripts-1.0.2.1.md section 1.1), so the
+-- airports are boxes around VISE's own POI coordinates
+-- (plugins/vise-menu/src/world_poi_catalog.hpp), padded by `pad` metres.
 -- (One table: this file is close to Luau's 200-local limit.)
-local land = { buf = buffer.create(4), said = false, steer_t = 0.0, heading = nil :: number?, works = true }
+local land = { buf = buffer.create(4), said = false, said_air = false, steer_t = 0.0, heading = nil :: number?, works = true,
+    airports = {
+        -- Vice City International: VCIA terminals/hangars, Autograph Aviation, Hangar
+        -- Services Vice, "Airport Run" and "Vice City Airport Central" POIs span
+        -- x -2707.4..-1685.3, y -871.8..149.9.
+        { name = "VCIA", x0 = -2707.4, x1 = -1685.3, y0 = -871.8, y1 = 149.9, pad = 300 },
+        -- H J Edwards Airport: two POIs at (-5918.5, -2384.3) and (-5894.4, -2456.2).
+        { name = "H J Edwards", x0 = -5918.5, x1 = -5894.4, y0 = -2456.2, y1 = -2384.3, pad = 500 },
+    } }
 function land.water(x: number, y: number): boolean
     if not land.works then
         return false
@@ -555,18 +607,34 @@ function land.water(x: number, y: number): boolean
     end
     return r == true
 end
--- How many of five spots (centre + four around at radius r) are water.
+-- Name of the airport a spot is on (inside its padded box), or nil.
+function land.airport(x: number, y: number): string?
+    for _, a in ipairs(land.airports) do
+        if x >= a.x0 - a.pad and x <= a.x1 + a.pad and y >= a.y0 - a.pad and y <= a.y1 + a.pad then
+            return a.name
+        end
+    end
+    return nil
+end
+-- What keeps a storm off a spot: "airport", "water" or nil (cheap box test first).
+function land.avoid(x: number, y: number): string?
+    if land.airport(x, y) ~= nil then
+        return "airport"
+    end
+    return if land.water(x, y) then "water" else nil
+end
+-- How many of five spots (centre + four around at radius r) are water or airport.
 function land.wet(x: number, y: number, r: number): number
-    local n = if land.water(x, y) then 1 else 0
+    local n = if land.avoid(x, y) ~= nil then 1 else 0
     for i = 0, 3 do
         local a = i * math.pi / 2
-        if land.water(x + math.cos(a) * r, y + math.sin(a) * r) then
+        if land.avoid(x + math.cos(a) * r, y + math.sin(a) * r) ~= nil then
             n += 1
         end
     end
     return n
 end
--- Turns the storm away from water it's heading into (checked every 2 s).
+-- Turns the storm away from water or an airport it's heading into (checked every 2 s).
 function land.steer(dt: number)
     land.steer_t -= dt
     if land.steer_t <= 0 then
@@ -574,19 +642,25 @@ function land.steer(dt: number)
         local sp = math.max(0.1, math.sqrt(vx * vx + vy * vy))
         local look = math.max(350, ZONES[1].radius * 1.5, sp * 40)
         local base = math.atan2(vy, vx)
-        local function wet_ahead(a: number): boolean
-            return land.water(sx + math.cos(a) * look, sy + math.sin(a) * look)
+        local function ahead(a: number): string?
+            return land.avoid(sx + math.cos(a) * look, sy + math.sin(a) * look)
         end
         land.heading = nil
-        if wet_ahead(base) or land.water(sx, sy) then
+        local why = ahead(base) or land.avoid(sx, sy)
+        if why ~= nil then
             for _, deg in ipairs({ 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180 }) do
                 local a = base + math.rad(deg)
-                if not wet_ahead(a) then
+                if ahead(a) == nil then
                     land.heading = a
                     break
                 end
             end
-            if not land.said then
+            if why == "airport" then
+                if not land.said_air then
+                    land.said_air = true
+                    vise.log(TAG .. "storm heading for the airport; turning away" .. (if land.heading ~= nil then "" else " (no clear heading found)"))
+                end
+            elseif not land.said then
                 land.said = true
                 vise.log(TAG .. "storm heading for water; turning " .. (if land.heading ~= nil then "inland" else "(no land found ahead)"))
             end
@@ -607,7 +681,7 @@ local function start_storm(px: number, py: number, pz: number)
     apply_type(roll_type())
     name_i = (name_i + 1 + math.floor(rand() * 3)) % #STORM_NAMES
     storm_name = STORM_NAMES[name_i + 1]
-    -- Pick a spot over land: up to 32 tries, else the least watery one.
+    -- Pick a spot over land and off the airports: up to 32 tries, else the clearest one.
     local ang, d = 0.0, 0.0
     local best = 99
     for _ = 1, 32 do
@@ -617,14 +691,14 @@ local function start_storm(px: number, py: number, pz: number)
         if w < best then
             best, ang, d = w, a, dd
         end
-        if w == 0 or not land.works then
+        if w == 0 then
             break
         end
     end
-    if best > 0 and land.works then
-        vise.log(TAG .. "no all-land spot found; using one with " .. best .. "/5 water")
+    if best > 0 then
+        vise.log(TAG .. "no clear spot found; using one with " .. best .. "/5 water/airport")
     end
-    land.heading, land.steer_t, land.said = nil, 0, false
+    land.heading, land.steer_t, land.said, land.said_air = nil, 0, false, false
     sx, sy, sz = px + math.cos(ang) * d, py + math.sin(ang) * d, pz
     -- Drift roughly across the player's area, not straight away from it.
     local drift_ang = ang + math.pi + (rand() - 0.5) * 1.6
@@ -655,6 +729,7 @@ local MAX_CLIPS = 10
 
 do
     local raw = vise.storage.get("clips")
+    persist.last.clips = raw
     if type(raw) == "string" then
         for entry in string.gmatch(raw, "[^;]+") do
             local t, b, a, sc, sh = string.match(entry, "^(.-)|(%d+)|(%d+)|(%d+)|(%d+)$")
@@ -670,7 +745,7 @@ local function save_clips()
     for _, c in ipairs(clips) do
         table.insert(parts, string.format("%s|%d|%d|%d|%d", (string.gsub(c.title, "[|;]", " ")), math.floor(c.base), math.floor(c.age), math.floor(c.secs), c.shots))
     end
-    vise.storage.set("clips", table.concat(parts, ";"))
+    persist.put("clips", table.concat(parts, ";"))
 end
 
 local function clip_value(c: Clip): number
@@ -1676,10 +1751,18 @@ local function hq_rows(): { HqRow }
             table.insert(rows, { text = "No footage yet", sub = "Film a storm - clips land here", dim = true })
         else
             table.insert(rows, { text = "Sell all", sub = #clips .. " clips to Weazel News", right = money(library_value()), hot = true, act = function()
+                -- One payment for the lot (each VISE::_ADD_CASH that changes the wallet
+                -- makes VISE search the HUD's script memory for the money display).
                 local total = 0
-                while #clips > 0 do
-                    total += sell_clip(1)
+                for _, c in ipairs(clips) do
+                    total += clip_value(c)
                 end
+                table.clear(clips)
+                if total > 0 then
+                    pay_out(total)
+                end
+                save_clips()
+                save()
                 hint("FOOTAGE SOLD  " .. money(total), "Weazel News bought your whole library", 5)
             end })
             for i = #clips, 1, -1 do
@@ -2271,9 +2354,13 @@ end
 
 vise.log(TAG .. "loaded; F9 starts or ends a storm, F8 calls the truck. Cash earned " .. money(earned))
 
-vise.on_tick(function(dt: number)
+Perf.tick = function(dt: number)
+    local PL, PR = Perf.lib, Perf.prof
     hud_frames = 0
+    persist.step() -- at most one save-file write a frame
+    PL.mark(PR, "save")
     GameUI.update()
+    PL.mark(PR, "game_ui")
     dt = clamp(if dt > 0 then dt else 1 / 60, 0.001, 0.25)
     for i = #toasts, 1, -1 do
         toasts[i].left -= dt
@@ -2308,6 +2395,7 @@ vise.on_tick(function(dt: number)
         remove_blip()
         place_blip()
     end
+    PL.mark(PR, "misc")
 
     local ped = player_ped()
     if ped == nil then
@@ -2336,21 +2424,27 @@ vise.on_tick(function(dt: number)
         end
     end
 
+    PL.mark(PR, "player")
     truck_tick(dt, ped)
+    PL.mark(PR, "truck")
     hq_tick(dt, ped)
+    PL.mark(PR, "hq")
     if pending_truck then
         pending_truck = false
         call_truck(ped, px, py, pz)
+        PL.mark(PR, "call_truck")
     end
 
     if pending_end then
         pending_end = false
         end_storm("was called off")
+        PL.mark(PR, "end_storm")
     end
     if pending_start then
         pending_start = false
         if not storm_on then
             start_storm(px, py, pz)
+            PL.mark(PR, "start_storm")
         end
     end
 
@@ -2358,7 +2452,9 @@ vise.on_tick(function(dt: number)
         filming = false
         dashcam = false
         stream_tick(dt, false, false)
+        PL.mark(PR, "stream")
         broadcast(dt, false)
+        PL.mark(PR, "broadcast")
         if auto_storms then
             idle_timer += dt
             if idle_timer >= CONFIG.auto_every_s then
@@ -2389,12 +2485,14 @@ vise.on_tick(function(dt: number)
         vx, vy = vx * c - vy * sn, vx * sn + vy * c
     end
     land.steer(dt)
+    PL.mark(PR, "land_steer")
     sx += vx * dt
     sy += vy * dt
     blip_timer -= dt
     if blip_timer <= 0 then
         blip_timer = CONFIG.blip_update_s
         place_blip()
+        PL.mark(PR, "blip")
     end
 
     local dx, dy = px - sx, py - sy
@@ -2406,6 +2504,7 @@ vise.on_tick(function(dt: number)
     storm_fade = if remaining < 60 then math.max(remaining, 0) / 60 else 1
     if remaining <= 0 then
         end_storm("has blown itself out")
+        PL.mark(PR, "end_storm")
         return
     elseif remaining < 60 and z ~= CLEAR then
         z = zone_for(dist_m / math.max(storm_fade, 0.05))
@@ -2442,6 +2541,7 @@ vise.on_tick(function(dt: number)
             weather_refresh = 5
         end
     end
+    PL.mark(PR, "weather")
 
     -- Filming pays by zone.
     filming = is_filming(ped)
@@ -2455,6 +2555,7 @@ vise.on_tick(function(dt: number)
         filmed_s += dt
     end
 
+    PL.mark(PR, "filming")
     -- Lightning.
     if zone.strike_every_s > 0 and blend_t > 0.5 then
         strike_timer += dt
@@ -2478,9 +2579,19 @@ vise.on_tick(function(dt: number)
         end
     end
 
+    PL.mark(PR, "lightning")
     stream_tick(dt, filming or dashcam, filming and on_foot(ped))
+    PL.mark(PR, "stream")
     broadcast(dt, true)
+    PL.mark(PR, "broadcast")
     status = if filming then "RECORDING" elseif dashcam then "DASHCAM RECORDING (half rate)" else "Open your phone camera to film"
+end
+
+vise.on_tick(function(dt: number)
+    Perf.lib.start(Perf.prof)
+    Perf.tick(dt)
+    Perf.lib.finish(Perf.prof)
+    Perf.lib.monitor(if dt > 0 then dt else 1 / 60)
 end)
 
 vise.on_unload(function(reason: string)
@@ -2497,6 +2608,8 @@ vise.on_unload(function(reason: string)
             account += stream.pending
             save()
         end
+        save()
+        persist.flush() -- what the frame-by-frame writer hasn't written yet
         return
     end
     -- Reload or removal: sell what's been filmed and pay the tips now.
@@ -2513,6 +2626,8 @@ vise.on_unload(function(reason: string)
     end
     restore_weather()
     pcall(GameUI.close_all)
+    save()
+    pcall(persist.flush)
 end)
 
 -- ---------------------------------------------------------------------------
