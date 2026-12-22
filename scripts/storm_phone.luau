@@ -32,10 +32,14 @@ local BLOCK_AFTER = 0.3 -- keep the phone's buttons blocked this long after clos
 local ICON = "storm_chaser_app_icon.png" -- round, with a see-through background
 
 -- Controls the phone's own screens and the player react to (the list Palmshift found).
+-- The phone's controls (the list Palmshift found), minus the game-menu family: in GTA VI a
+-- switched-off action reads as not pressed, and that family is how most controllers and the
+-- keyboard reach scripts (Chaser HQ's panel and VISE's UI kit read it too). The script-pad and
+-- frontend families, the extras and the phone button stay off while the app is open.
 local BLOCK = {
-    0x911CB09E, 0x0DC15ADD, 0x6319DB71, 0x4403F97F, 0xB1DA5574, 0x05CA7C52,
-    0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4, 0x65F9EC5B, 0x82A9B758, 0xDEB34313,
-    0x43DBF61F, 0x37933367, 0xC7B5340A, 0x308588E6, 0x22A3B800, 0x156F7119,
+    0x0DC15ADD, 0x6319DB71, 0xB1DA5574, 0x05CA7C52,
+    0x1AF81D9E, 0xA65EBAB4, 0x82A9B758, 0xDEB34313,
+    0x37933367, 0xC7B5340A, 0x22A3B800, 0x156F7119,
     0xD596CFB0, 0x771D6E13, 0x7C0162C0, 0x4CF871D0,
 }
 
@@ -102,7 +106,7 @@ local app = {
     tile = nil :: number?, icon = nil :: string?, add_at = 0.0, add_tries = 0,
     open = false, opened_at = 0.0, closing = false, block_until = 0.0,
     page = 1, sel = 1, last_press = {} :: { [string]: number }, held = {} :: { [string]: number },
-    flash = 0.0, flash_text = "",
+    flash = 0.0, flash_text = "", phone_state = nil :: number?,
 }
 local rt: any = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
 
@@ -395,16 +399,33 @@ local function open()
     app.sel = 1
     table.clear(app.held)
     cmd("status")
-    log("opened")
+    local function q(f: string): string
+        local fn = (vise.input :: any)[f]
+        if type(fn) ~= "function" then
+            return "n/a"
+        end
+        local ok, v = pcall(fn)
+        return tostring(if ok then v else "error")
+    end
+    log("opened; pad connected=" .. q("pad_connected") .. " type=" .. q("pad_type") .. " backend=" .. q("pad_backend")
+        .. " name=" .. q("pad_name"))
+    app.phone_state = nil
 end
 
+local FAMILY = { "game menu", "script pad", "frontend" }
+local family_said: { [string]: boolean } = {}
 local function read_game_buttons()
     for name, list in GAME_BTN do
         local down = false
-        for _, h in list do
+        for i, h in list do
             local ok2, d2 = pcall(N.call, "PAD::IS_CONTROL_PRESSED", "i32,u32->b", 0, h)
             if ok2 and d2 == true then
                 down = true
+                local key = name .. i
+                if app.open and not family_said[key] then
+                    family_said[key] = true
+                    log("button " .. name .. " fires through the " .. FAMILY[i] .. " family")
+                end
                 break
             end
         end
@@ -576,6 +597,19 @@ local function tick(dt: number)
     end
     for _, c in BLOCK do
         call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+    end
+    -- The game-menu buttons also reach the phone under our screen. If they open another of
+    -- its screens (the camera, say), step aside instead of fighting it.
+    local ped = call("PLAYER::PLAYER_PED_ID", "->h")
+    local okst, pst = pcall(N.call, "MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", ped)
+    if okst and type(pst) == "number" then
+        if app.phone_state == nil and clock() - app.opened_at > 0.3 then
+            app.phone_state = pst
+            log("phone state under the app: " .. tostring(pst))
+        elseif app.phone_state ~= nil and pst ~= app.phone_state then
+            close("the phone changed screen (" .. tostring(app.phone_state) .. " -> " .. tostring(pst) .. ")")
+            return
+        end
     end
     handle_input(dt)
     if app.open then
