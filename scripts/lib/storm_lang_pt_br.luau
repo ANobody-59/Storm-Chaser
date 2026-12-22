@@ -316,6 +316,11 @@ local T: { [string]: string } = {
     ["no free outfit collection"] = "nenhuma coleção de roupa livre",
     ["the game refused to copy the outfit"] = "o jogo recusou copiar a roupa",
     ["the game refused the outfit load"] = "o jogo recusou carregar a roupa",
+    ["%d:%02d left"] = "faltam %d:%02d",
+    ["A select    B close    < > pages"] = "A escolher    B fechar    < > páginas",
+    ["Auto storms"] = "Tempestades automáticas",
+    ["End storm"] = "Encerrar tempestade",
+    ["Photo: still tornado"] = "Foto: tornado parado",
 }
 
 return T

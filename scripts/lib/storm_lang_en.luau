@@ -316,6 +316,11 @@ for _, k in ipairs({
     "no free outfit collection",
     "the game refused to copy the outfit",
     "the game refused the outfit load",
+    "%d:%02d left",
+    "A select    B close    < > pages",
+    "Auto storms",
+    "End storm",
+    "Photo: still tornado",
 }) do
     T[k] = k
 end

@@ -50,4 +50,11 @@ request. Their work was checked and installed by the main Claude session.
 | French and Italian chat | Wrote the French and Italian viewer chat |
 | German, Polish and Turkish chat | Wrote the German, Polish and Turkish viewer chat |
 
+## Thanks
+
+The Chaser HQ phone app draws on the handset's own screen the way
+[phone-kit](https://github.com/dazacode/phone-kit) by dazacode (MIT or Apache-2.0) does it.
+The method was worked out by vise-trailer (bagelshootingvertigo) and Palmshift (Piixell).
+`storm_phone.luau` is new code written for this mod; no phone-kit code is copied.
+
 Claude and its subagents are AI tools. They hold no copyright in this work.

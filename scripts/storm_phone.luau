@@ -1,0 +1,574 @@
+--!strict
+-- storm_phone.luau: Chaser HQ on the iFruit phone for the Storm Chaser mod (GTA VI 1.0.2.1, VISE).
+--
+-- Adds a "Chaser HQ" tile to the phone's home screen. Opening it draws the app on the
+-- handset's own 3D screen, in the player's hand: a render target of ours is swapped in for
+-- the phone's screen while the app is open, drawn with VISE's ui_kit_draw (the game's own
+-- sprite drawing, not the overlay, so it also shows with frame generation on), and the
+-- phone's own screen is given back when the app closes.
+--
+-- The way a render target is put on the handset was worked out by vise-trailer
+-- (bagelshootingvertigo) and Palmshift (Piixell); phone-kit by dazacode (MIT OR
+-- Apache-2.0, github.com/dazacode/phone-kit) showed it in Luau. This is our own code.
+--
+-- Pages: LIVE, STORM, SETTINGS (left / right). Up / down picks a row, A or Enter runs it,
+-- B, Backspace or Esc closes the app. Rows send "storm_chaser:cmd" (storm_chaser.luau), the
+-- same commands as the VISE Menu page, and the pages follow "storm_chaser:state".
+
+local D = require("ui_kit_draw")
+local Lang = require("storm_lang")
+Lang.init()
+local t = Lang.t
+
+local TAG = "storm_phone: "
+local N = vise.native
+local phone: any = if type(vise.gameui) == "table" then (vise.gameui :: any).phone else nil
+
+local RT_W, RT_H = 690, 1206 -- the size phone-kit, Palmshift and vise-trailer allocate
+local RT_FORMAT = 28
+local WARM_DRAWS = 3 -- draws into a new render target before it goes on the handset
+local SETTLE = 0.5 -- the game draws a frame or two behind: keep ours alive this long after giving back
+local BLOCK_AFTER = 0.3 -- keep the phone's buttons blocked this long after closing
+local ICON = "storm_chaser_app_icon.png" -- round, with a see-through background
+
+-- Controls the phone's own screens and the player react to (the list Palmshift found).
+local BLOCK = {
+    0x911CB09E, 0x0DC15ADD, 0x6319DB71, 0x4403F97F, 0xB1DA5574, 0x05CA7C52,
+    0xAD7FCC5B, 0x1AF81D9E, 0xA65EBAB4, 0x65F9EC5B, 0x82A9B758, 0xDEB34313,
+    0x43DBF61F, 0x37933367, 0xC7B5340A, 0x308588E6, 0x22A3B800, 0x156F7119,
+    0xD596CFB0, 0x771D6E13, 0x7C0162C0, 0x4CF871D0,
+}
+
+-- Buttons: pad names, then Windows key codes (arrows, Enter, Backspace, Esc).
+local KEYS = {
+    up = { { "DPAD_UP" }, { 0x26 } },
+    down = { { "DPAD_DOWN" }, { 0x28 } },
+    left = { { "DPAD_LEFT", "LB" }, { 0x25 } },
+    right = { { "DPAD_RIGHT", "RB" }, { 0x27 } },
+    accept = { { "A", "CROSS" }, { 0x0D } },
+    back = { { "B", "CIRCLE" }, { 0x08, 0x1B } },
+}
+local REPEAT_DELAY, REPEAT_EVERY = 0.35, 0.08
+
+local function log(s: string)
+    vise.log(TAG .. s)
+end
+local function call(name: string, sig: string, ...: any): any
+    return N.call(name, sig, ...)
+end
+local function valid(e: any): boolean
+    return type(e) == "string" and N.handle_valid(e)
+end
+local function clock(): number
+    return vise.time.clock()
+end
+local function cmd(name: string)
+    pcall(vise.events.emit, "storm_chaser:cmd", { cmd = name })
+    pcall(vise.events.emit, "storm_chaser:cmd", { cmd = "status" })
+end
+
+-- ---- what the pages show ----------------------------------------------------------------
+local st: any = { active = false, live = false, viewers = 0, footage = 0, earned = 0 }
+vise.events.on("storm_chaser:state", function(p: any)
+    if type(p) == "table" then
+        st = p
+    end
+end)
+local gear = { on = false, busy = false }
+vise.events.on("storm_gear:state", function(p: any)
+    if type(p) == "table" then
+        gear.on = p.on == true
+        gear.busy = p.reason == "busy"
+    end
+end)
+
+-- ---- app state --------------------------------------------------------------------------
+local app = {
+    tile = nil :: number?, icon = nil :: string?, add_at = 0.0, add_tries = 0,
+    open = false, opened_at = 0.0, closing = false, block_until = 0.0,
+    page = 1, sel = 1, last_press = {} :: { [string]: number }, held = {} :: { [string]: number },
+    flash = 0.0, flash_text = "",
+}
+local rt: any = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
+
+local PAGES = { "LIVE", "STORM", "SETTINGS" }
+
+local function onoff(v: any): string
+    return t(if v == true then "ON" else "OFF")
+end
+local function money(n: any): string
+    local v = math.floor(tonumber(n) or 0)
+    local s = tostring(v)
+    local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    if out:sub(1, 1) == "," then
+        out = out:sub(2)
+    end
+    return "$" .. out
+end
+
+local FILTER_NAMES: { [string]: string } = { strict = "STRICT", slurs = "SLURS ONLY", off = "OFF" }
+
+type Row = { label: string, value: string?, act: () -> (), closes: boolean? }
+
+local function rows_for(page: number): { Row }
+    local r: { Row } = {}
+    if page == 1 then
+        table.insert(r, { label = t(if st.live then "End stream" else "Go live on Snapmatic"), act = function() cmd("toggle_stream") end })
+        table.insert(r, { label = t("CHASER GEAR"), value = if gear.busy then "..." else onoff(gear.on),
+            act = function() pcall(vise.events.emit, "storm_chaser:gear", { action = "toggle" }) end })
+        table.insert(r, { label = t("Snapmatic LIVE overlay"), value = onoff(st.hud), act = function() cmd("toggle_hud") end })
+        table.insert(r, { label = t("Twitch chat"), value = onoff(st.twitch), act = function() cmd("toggle_twitch") end })
+        table.insert(r, { label = t("Twitch chat filter"), value = t(FILTER_NAMES[tostring(st.filter)] or "STRICT"), act = function() cmd("cycle_filter") end })
+    elseif page == 2 then
+        if st.storm_on or st.active then
+            table.insert(r, { label = t("End storm"), act = function() cmd("end_storm") end })
+            table.insert(r, { label = t("Freeze the storm in place"), value = onoff(st.frozen), act = function() cmd("toggle_freeze") end })
+        else
+            table.insert(r, { label = t("Start a storm"), act = function() cmd("start_storm") end })
+            table.insert(r, { label = t("Start a tornado"), value = t("EXPERIMENTAL"), act = function() cmd("start_tornado") end })
+        end
+        table.insert(r, { label = t("Call chase vehicle"), act = function() cmd("call_vehicle") end })
+        table.insert(r, { label = t("Photo: still hurricane"), act = function() cmd("photo_storm") end })
+        table.insert(r, { label = t("Photo: still tornado"), act = function() cmd("photo_tornado") end })
+    else
+        table.insert(r, { label = t("Auto storms"), value = onoff(st.auto), act = function() cmd("toggle_auto") end })
+        table.insert(r, { label = t("Time between storms"), value = t(tostring(st.gap_name or "")), act = function() cmd("cycle_gap") end })
+        table.insert(r, { label = t("Tornadoes"), value = t(tostring(st.tornado_name or "")), act = function() cmd("cycle_tornado") end })
+        table.insert(r, { label = t("Storm sirens"), value = onoff(st.sirens), act = function() cmd("toggle_sirens") end })
+        table.insert(r, { label = t("Overlay on the right side"), value = onoff(st.hud_right), act = function() cmd("toggle_hud_right") end })
+        table.insert(r, { label = t("Language"), value = Lang.name(Lang.get()), act = function() Lang.set(Lang.next(Lang.get())) end })
+        table.insert(r, { label = t("FOOTAGE") .. " / " .. t("GARAGE"), value = "F6", closes = true,
+            act = function() cmd("open_hq_phone") end })
+    end
+    return r
+end
+
+-- ---- drawing (UI units: the render target is about 618 x 1080) -----------------------------
+local BG = { 12, 12, 16, 1 }
+local CARD = { 28, 28, 36, 1 }
+local ROW = { 22, 22, 28, 1 }
+local HOT = { 255, 46, 136, 1 } -- Snapmatic pink: the selected row
+local TEXT = { 255, 255, 255, 1 }
+local DIM = { 160, 160, 172, 1 }
+local LIVE_RED = { 230, 30, 50, 1 }
+local GRAD = { { 255, 46, 136 }, { 255, 72, 110 }, { 255, 98, 84 }, { 255, 124, 60 }, { 255, 150, 40 } }
+
+local function career(): string
+    return t("Career: %s earned, %s storms", money(st.earned), tostring(math.floor(tonumber(st.storms_chased) or 0)))
+end
+
+local function card_lines(page: number): { { string } }
+    -- { text, style } style: "big" | "head" | "" (body) | "dim"
+    if page == 1 then
+        if st.live then
+            return { { string.format("%d", math.floor(tonumber(st.viewers) or 0)), "big" }, { t("watching"), "dim" },
+                { t("FOOTAGE") .. "  " .. money(st.footage), "" }, { career(), "dim" } }
+        end
+        return { { t("OFFLINE"), "head" }, { t("Viewers and tips while you film"), "dim" },
+            { t("FOOTAGE") .. "  " .. money(st.footage), "" }, { career(), "dim" } }
+    elseif page == 2 then
+        if st.active then
+            local d = tonumber(st.dist) or 0
+            local dist = if d >= 1000 then string.format("%.1f km", d / 1000) else string.format("%d m", math.floor(d))
+            local left = math.max(0, (tonumber(st.lifetime) or 0) - (tonumber(st.age) or 0))
+            return { { tostring(st.title or st.name or ""), "head" }, { dist .. "  " .. t(tostring(st.zone or "")), "" },
+                { string.format("%s %d m/s", t("WIND"), math.floor(tonumber(st.wind) or 0)), "" },
+                { t("%d:%02d left", math.floor(left / 60), math.floor(left % 60)), "dim" } }
+        end
+        return { { t("NO ACTIVE STORMS"), "head" }, { career(), "dim" } }
+    end
+    return { { t("SETTINGS"), "head" }, { Lang.name(Lang.get()), "dim" } }
+end
+
+local function draw_app()
+    local W, H = D.width(), D.height()
+    D.rect(0, 0, W, H, BG)
+    for i, c in GRAD do
+        D.rect((i - 1) * W / #GRAD, 0, W / #GRAD + 1, 12, { c[1], c[2], c[3], 1 })
+    end
+    D.text("CHASER HQ", 36, 44, { size = 54, face = "condensed", color = TEXT })
+    if st.live then
+        D.round_rect(W - 150, 52, 114, 44, 22, LIVE_RED)
+        D.text("LIVE", W - 93, 59, { size = 28, face = "bold", align = "center", color = TEXT })
+    end
+    -- tabs
+    local tw = (W - 48) / #PAGES
+    for i, name in PAGES do
+        local cx = 24 + (i - 0.5) * tw
+        local on = i == app.page
+        local tab_color = if on then TEXT else DIM
+        D.text(t(name), cx, 132, { size = 30, face = "condensed", align = "center", color = tab_color, max_width = tw - 8 })
+        if on then
+            D.rect(cx - 40, 172, 80, 5, HOT)
+        end
+    end
+    -- card
+    D.round_rect(24, 200, W - 48, 210, 24, CARD)
+    local y = 222
+    for _, l in card_lines(app.page) do
+        local style = l[2]
+        if style == "big" then
+            D.text(l[1], 52, y, { size = 76, face = "condensed", color = TEXT })
+            y += 82
+        elseif style == "head" then
+            D.text(l[1], 52, y, { size = 38, face = "condensed", color = TEXT, max_width = W - 104 })
+            y += 50
+        else
+            local body_color = if style == "dim" then DIM else TEXT
+            D.text(l[1], 52, y, { size = 26, color = body_color, max_width = W - 104 })
+            y += 36
+        end
+        if y > 384 then
+            break
+        end
+    end
+    -- rows
+    local rows = rows_for(app.page)
+    if app.sel > #rows then
+        app.sel = #rows
+    end
+    local ry = 436
+    for i, row in rows do
+        local on = i == app.sel
+        if on then
+            D.round_rect(24, ry, W - 48, 76, 18, HOT)
+        else
+            D.rect(24, ry, W - 48, 76, ROW)
+        end
+        local vw = 0
+        if row.value ~= nil and row.value ~= "" then
+            local value_color = if on then TEXT else DIM
+            vw = D.text(row.value, W - 48, ry + 22, { size = 26, align = "right", color = value_color, max_width = 200 })
+        end
+        D.text(row.label, 48, ry + 20, { size = 28, face = "bold", color = TEXT, max_width = W - 120 - vw })
+        ry += 84
+        if D.full() then
+            break
+        end
+    end
+    -- confirmation line and hints
+    if app.flash > clock() then
+        D.text(app.flash_text, W / 2, H - 92, { size = 24, align = "center", color = TEXT, max_width = W - 48 })
+    end
+    D.text(t("A select    B close    < > pages"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
+end
+
+-- ---- the handset's screen (after phone-kit's runtime) ----------------------------------------
+local function handset(): string?
+    local ped = call("PLAYER::PLAYER_PED_ID", "->h")
+    if not valid(ped) then
+        return nil
+    end
+    local model = call("MOBILE::_GET_MOBILE_PHONE_MODEL_FOR_PED", "h->u32", ped)
+    if type(model) ~= "number" or model == 0 then
+        return nil
+    end
+    for _, native in { "ENTITY::_GET_ENTITY_ATTACHED_TO_PED_RIGHT_HAND", "ENTITY::_GET_ENTITY_ATTACHED_TO_PED_LEFT_HAND" } do
+        local e = call(native, "h->h", ped)
+        if valid(e) and call("ENTITY::GET_ENTITY_MODEL", "h->u32", e) == model then
+            return e
+        end
+    end
+    return nil
+end
+local function screen_of(e: string): any
+    return call("HUD::_GET_ENTITY_RENDER_TARGET_ID", "h,i32->i32", e, 0)
+end
+local function set_screen(e: string, id: number)
+    call("GRAPHICS::_UPDATE_RENDER_TARGET_ON_ENTITY", "h,i32,i32->i32", e, 0, id)
+end
+
+-- Gives the phone its own screen back and frees ours; true when done.
+local function give_back(): boolean
+    if not rt.id then
+        return true
+    end
+    if rt.attached and valid(rt.entity) then
+        local now = screen_of(rt.entity)
+        if not rt.restoring and (now == rt.id or now == rt.original or type(now) ~= "number" or now <= 0) then
+            set_screen(rt.entity, rt.original)
+            rt.restoring = true
+            now = screen_of(rt.entity)
+        end
+        if rt.restoring and now ~= rt.original then
+            return false
+        end
+    end
+    if not rt.settle then
+        rt.settle = clock() + SETTLE
+        return false
+    end
+    if clock() < rt.settle then
+        return false
+    end
+    call("GRAPHICS::_DEALLOCATE_RENDER_TARGET", "i32->", rt.id)
+    rt = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
+    return true
+end
+
+local function render(dt: number)
+    local e = handset()
+    if not e then
+        if not rt.id and clock() - app.opened_at < 1.5 then
+            return -- the handset can take a moment to reach the hand
+        end
+        error("the phone is not in the player's hand")
+    end
+    if rt.entity and rt.entity ~= e then
+        error("the phone changed")
+    end
+    if not rt.id then
+        local id = call("GRAPHICS::_ALLOCATE_RENDER_TARGET", "i32,i32,i32,b->i32", RT_W, RT_H, RT_FORMAT, false)
+        if type(id) ~= "number" or id <= 0 then
+            error("no render target")
+        end
+        rt.id, rt.entity = id, e
+    end
+    if rt.draws >= WARM_DRAWS then
+        if not rt.attached then
+            local orig = screen_of(e)
+            if type(orig) ~= "number" or orig <= 0 or orig == rt.id then
+                error("the phone has no screen to swap")
+            end
+            rt.original, rt.attached = orig, true
+            set_screen(e, rt.id)
+            log("on the handset")
+        else
+            local now = screen_of(e)
+            if now == rt.id then
+                rt.confirmed = true
+            elseif rt.confirmed then
+                error("the game took the phone's screen back")
+            end
+        end
+    end
+    local default = call("HUD::GET_DEFAULT_SCRIPT_RENDERTARGET_RENDER_ID", "->i32")
+    D.begin_frame(dt)
+    if D.backend() ~= "game" then
+        D.end_frame()
+        error("VISE's game drawing is not available")
+    end
+    local ow, oh = D.width(), D.height() -- only the aspect matters to set_screen
+    D.set_screen(RT_W, RT_H)
+    call("HUD::SET_TEXT_RENDER_ID", "i32->", rt.id)
+    local ok, err = pcall(draw_app)
+    call("HUD::SET_TEXT_RENDER_ID", "i32->", default)
+    D.set_screen(ow, oh)
+    D.end_frame()
+    if not ok then
+        error(err)
+    end
+    rt.draws += 1
+end
+
+-- ---- opening, closing and input -----------------------------------------------------------
+local function close(reason: string)
+    if not app.open then
+        return
+    end
+    log("closed (" .. reason .. ")")
+    app.open = false
+    app.closing = true
+    app.block_until = clock() + BLOCK_AFTER
+end
+
+local function open()
+    if app.open then
+        return
+    end
+    app.open, app.closing, app.opened_at = true, false, clock()
+    app.sel = 1
+    table.clear(app.held)
+    cmd("status")
+    log("opened")
+end
+
+local function pressed(name: string, dt: number): boolean
+    local spec = KEYS[name]
+    local now = clock()
+    local fresh = false
+    for _, b in spec[1] do
+        local ok, yes = pcall(vise.input.pad_just_pressed, b)
+        if ok and yes == true then
+            fresh = true
+        end
+    end
+    for _, k in spec[2] do
+        local ok, yes = pcall(vise.input.just_pressed, k)
+        if ok and yes == true then
+            fresh = true
+        end
+    end
+    -- The keyboard can also reach us as the virtual pad: one press within 0.12 s counts once.
+    if fresh then
+        if now - (app.last_press[name] or -1) < 0.12 then
+            return false
+        end
+        app.last_press[name] = now
+        if name == "up" or name == "down" then
+            app.held[name] = now + REPEAT_DELAY
+        end
+        return true
+    end
+    -- A held up / down repeats, like a menu list.
+    local next_at = app.held[name]
+    if next_at ~= nil then
+        local down = false
+        for _, b in spec[1] do
+            local ok, yes = pcall(vise.input.pad_is_down, b)
+            if ok and yes == true then
+                down = true
+            end
+        end
+        for _, k in spec[2] do
+            local ok, yes = pcall(vise.input.is_down, k)
+            if ok and yes == true then
+                down = true
+            end
+        end
+        if not down then
+            app.held[name] = nil
+        elseif now >= next_at then
+            app.held[name] = now + REPEAT_EVERY
+            return true
+        end
+    end
+    return false
+end
+
+local function handle_input(dt: number)
+    local rows = rows_for(app.page)
+    if pressed("back", dt) then
+        close("B")
+        return
+    end
+    if pressed("left", dt) then
+        app.page = (app.page - 2) % #PAGES + 1
+        app.sel = 1
+    elseif pressed("right", dt) then
+        app.page = app.page % #PAGES + 1
+        app.sel = 1
+    end
+    if pressed("up", dt) and #rows > 0 then
+        app.sel = (app.sel - 2) % #rows + 1
+    elseif pressed("down", dt) and #rows > 0 then
+        app.sel = app.sel % #rows + 1
+    end
+    if pressed("accept", dt) then
+        local row = rows[app.sel]
+        if row ~= nil then
+            local ok, err = pcall(row.act)
+            if not ok then
+                log("row failed: " .. tostring(err))
+            end
+            app.flash, app.flash_text = clock() + 1.5, row.label
+            if row.closes == true then
+                close("full Chaser HQ")
+            end
+        end
+    end
+end
+
+-- ---- the tile ---------------------------------------------------------------------------
+local function add_tile()
+    if app.tile ~= nil or phone == nil or type(phone.app_add) ~= "function" then
+        return
+    end
+    if clock() < app.add_at or app.add_tries >= 20 then
+        return
+    end
+    app.add_tries += 1
+    app.add_at = clock() + 5
+    if app.icon == nil then
+        local ok, key = pcall(vise.gameui.picture_load, ICON, "storm_chaser_phone_icon")
+        if ok and type(key) == "string" then
+            app.icon = key
+        end
+    end
+    local ok, tile, why = pcall(phone.app_add, "storm_chaser_hq", "Chaser HQ", app.icon)
+    if ok and type(tile) == "number" then
+        app.tile = tile
+        log("Chaser HQ tile on the home screen")
+    elseif app.add_tries == 1 or app.add_tries == 20 then
+        log("tile not added yet: " .. tostring(if ok then why else tile))
+    end
+end
+
+-- ---- the tick ---------------------------------------------------------------------------
+local function tick(dt: number)
+    add_tile()
+    if not N.available() then
+        if app.open then
+            close("game not available")
+        end
+        return
+    end
+    local launched = false
+    if app.tile ~= nil then
+        local n = phone.app_poll(app.tile) -- always read, so a press while closing isn't kept for later
+        launched = type(n) == "number" and n > 0
+    end
+    if app.closing or clock() < app.block_until then
+        for _, c in BLOCK do
+            call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+        end
+    end
+    if app.closing then
+        if give_back() then
+            app.closing = false
+        end
+        return
+    end
+    if launched and phone.is_open() then
+        open()
+    end
+    if not app.open then
+        return
+    end
+    if not phone.is_open() then
+        close("phone put away")
+        return
+    end
+    for _, c in BLOCK do
+        call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+    end
+    handle_input(dt)
+    if app.open then
+        render(dt)
+    end
+end
+
+local last_error: any = nil
+vise.on_tick(function(dt: number)
+    local ok, err = pcall(tick, dt or 1 / 30)
+    if not ok then
+        if app.open then
+            close("error: " .. tostring(err))
+        end
+        if err ~= last_error then
+            log(tostring(err))
+        end
+        last_error = err
+    end
+end)
+
+vise.on_unload(function(reason: string)
+    if app.open then
+        close("unloading")
+    end
+    pcall(give_back)
+    if reason ~= "shutdown" then
+        if app.tile ~= nil then
+            pcall(phone.app_remove, app.tile)
+        end
+        if app.icon ~= nil then
+            pcall(vise.gameui.picture_release, app.icon)
+        end
+    end
+end)
+
+if phone == nil then
+    log("this VISE has no phone API; the Chaser HQ phone app is off")
+else
+    log("loaded")
+end

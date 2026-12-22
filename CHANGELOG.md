@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (1.1)
+
+- Chaser HQ phone app (`storm_phone.luau`): the phone tile now opens an app drawn
+  on Jason or Lucia's real 3D phone screen (LIVE, STORM and SETTINGS pages). It uses
+  the game's own drawing, so it also shows with frame generation on. Footage and
+  Garage still open the full panel (F6). Method credited to phone-kit, vise-trailer
+  and Palmshift (see CONTRIBUTORS.md).
+
 ## 1.0.0 (2026-12-22)
 
 First public release.

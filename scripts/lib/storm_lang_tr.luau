@@ -316,6 +316,11 @@ local T: { [string]: string } = {
     ["no free outfit collection"] = "boş kıyafet koleksiyonu yok",
     ["the game refused to copy the outfit"] = "oyun kıyafeti kopyalamayı reddetti",
     ["the game refused the outfit load"] = "oyun kıyafeti yüklemeyi reddetti",
+    ["%d:%02d left"] = "%d:%02d kaldı",
+    ["A select    B close    < > pages"] = "A seç    B kapat    < > sayfalar",
+    ["Auto storms"] = "Otomatik fırtınalar",
+    ["End storm"] = "Fırtınayı bitir",
+    ["Photo: still tornado"] = "Fotoğraf: sabit hortum",
 }
 
 return T

@@ -11,7 +11,7 @@
 -- Controls:
 --   F9            start a storm now / call off the current one (footage is sold)
 --   F8            call your chase vehicle
---   F6            Chaser HQ (also a phone tile): go live / end your stream,
+--   F6            Chaser HQ (the phone tile is storm_phone.luau): go live / end your stream,
 --                 sell footage clips, buy and pick chase vehicles
 --   VISE menu     Insert or F4 -> "Storm Chaser" window (start, end, settings)
 --
@@ -2060,6 +2060,9 @@ pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
         pending_truck = true
     elseif cmd == "open_hq" then
         if hq.open then hq_close() else hq_open(false) end
+    elseif cmd == "open_hq_phone" then
+        -- From the handset app: the panel waits until the phone is put away.
+        if not hq.open then hq_open(true) end
     elseif cmd == "toggle_auto" then
         auto_storms = not auto_storms
         save()
@@ -2718,33 +2721,7 @@ local function hq_draw()
     end
 end
 
-local hq_tile = { done = false, tries = 0, wait = 0.0 }
-local function hq_tile_tick(dt: number)
-    if hq_tile.done then
-        return
-    end
-    hq_tile.wait -= dt
-    if hq_tile.wait > 0 then
-        return
-    end
-    hq_tile.wait = 2
-    hq_tile.tries += 1
-    local id, err = GameUI.phone.app({
-        id = "chaser_hq",
-        label = "Chaser HQ",
-        icon_path = "storm_chaser_app_icon.png", -- round, with a see-through background
-        on_open = function(_id: number)
-            hq_open(true)
-        end,
-    })
-    if type(id) == "number" then
-        hq_tile.done = true
-        vise.log(TAG .. "Chaser HQ tile added to the phone")
-    elseif hq_tile.tries >= 15 then
-        hq_tile.done = true
-        vise.log(TAG .. "phone tile unavailable (" .. tostring(err) .. "); F6 opens Chaser HQ")
-    end
-end
+-- The Chaser HQ phone tile now belongs to storm_phone.luau (drawn on the handset).
 
 local clip_save_t = 30.0
 local hud_frames = 0 -- HUD frames since the last script tick (the tick stops while paused)
@@ -2782,7 +2759,6 @@ Perf.tick = function(dt: number)
     if vise.input.just_pressed("F6") then
         if hq.open then hq_close() else hq_open(false) end
     end
-    hq_tile_tick(dt)
     if #clips > 0 then
         for _, c in ipairs(clips) do
             c.age += dt
