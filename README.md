@@ -96,7 +96,8 @@ Delete these from your VISE folder:
 - `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
 - `scripts\storm_chaser_assets\` (the whole folder)
 - `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`,
-  `storm_filter.luau`
+  `storm_filter.luau`, `storm_perf.luau`, and every `storm_lang*.luau` and
+  `storm_chat_*.luau` file
 - `scripts\.data\storm_chaser.json` (your saved settings and footage)
 - If you installed Twitch chat: `plugins\storm_twitch.asi` and
   `plugins\storm_twitch.ini`
