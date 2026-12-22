@@ -358,7 +358,8 @@ local phone_seen: { [number]: boolean } = {}
 local function is_filming(ped: string): boolean
     -- Phone states seen in game: 9 = home screen, 13 = camera open, 5 = putting it away.
     local state = try("MOBILE::_GET_MOBILE_PHONE_STATE_FOR_PED", "h->i32", ped)
-    if state == CAMERA_STATE then
+    -- 13 = camera, 14 = selfie camera (seen in game).
+    if state == CAMERA_STATE or state == 14 then
         return true
     end
     if type(state) == "number" and state >= 0 and not phone_seen[state] then
