@@ -30,6 +30,9 @@ footage for real in-game cash.
   settings, on foot or while driving.
 - **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
   (black or olive). A driver brings yours from down the road.
+- **Chaser gear:** one button in Chaser HQ puts on a storm-chasing outfit
+  (windbreaker, cap, cargos, boots) for Jason or Lucia, and gives your own
+  clothes back.
 - **Van radar station:** three monitors with live radar, wind, pressure and
   the storm's track.
 - **The storm fights back:** wind that slows you and shoves your car, gusts that
@@ -77,7 +80,7 @@ Delete these from your VISE folder:
 
 - `scripts\storm_chaser.luau`, `storm_danger.luau`, `storm_debris.luau`,
   `storm_delivery.luau`, `storm_panic.luau`, `storm_radar.luau`,
-  `storm_sirens.luau`
+  `storm_sirens.luau`, `storm_gear.luau`
 - `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
 - `scripts\storm_chaser_assets\` (the whole folder)
 - `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`,

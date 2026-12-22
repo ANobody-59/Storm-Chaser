@@ -1864,7 +1864,24 @@ end
 type HqDetail = { title: string?, lines: { string }?, bars: { { any } }? }
 type HqRow = { text: string, sub: string?, right: string?, hot: boolean?, dim: boolean?, act: (() -> ())?, tag: string?, detail: HqDetail? }
 local hq = { open = false, on_phone = false, told = false, page = 1, sel = 1, scroll = 0, guard = 0.0, opened_t = 0.0, pad_said = false,
-    cash = nil :: number?, bank = nil :: number?, money_t = 0.0 }
+    cash = nil :: number?, bank = nil :: number?, money_t = 0.0,
+    -- Chaser gear (storm_gear.luau): state from its "storm_gear:state" event.
+    gear_seen = false, gear_on = false, gear_busy = false }
+pcall(vise.events.on, "storm_gear:state", function(p: any)
+    if type(p) ~= "table" then
+        return
+    end
+    hq.gear_seen = true
+    hq.gear_on = p.on == true
+    hq.gear_busy = p.reason == "busy"
+    if p.ok == false and type(p.reason) == "string" and p.reason ~= "busy" and p.reason ~= "loaded" and p.reason ~= "" then
+        hint("CHASER GEAR", p.reason, 4)
+    end
+end)
+local function gear_toggle()
+    pcall(vise.events.emit, "storm_chaser:gear", { action = "toggle" })
+end
+pcall(vise.events.emit, "storm_chaser:gear", { action = "status" })
 local HQ_TABS = { "LIVE", "FOOTAGE", "GARAGE", "SETTINGS" }
 
 -- While Chaser HQ is open, only the actions VISE's own menu blocks are switched off.
@@ -1985,6 +2002,9 @@ local function hq_rows(): { HqRow }
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
         end, { "Siren towers wail around", "storms and tornadoes." })
+        table.insert(rows, { text = "Chaser gear", sub = if hq.gear_seen then "Storm-chasing outfit" else "Needs storm_gear.luau",
+            right = if hq.gear_busy then "..." elseif hq.gear_on then "ON" else "OFF", act = gear_toggle,
+            detail = { title = "Chaser gear", lines = { "Puts on a storm-chasing outfit", "(windbreaker, cap, cargos, boots).", "Press again for your own clothes." } } })
     else
         for i, v in ipairs(VEHICLES) do
             local idx = i
@@ -3225,6 +3245,9 @@ vise.ui.on_menu(function()
         if toggle("Storm sirens", sirens_on) then
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
+        end
+        if vise.ui.button("Chaser gear: " .. (if hq.gear_busy then "changing..." elseif hq.gear_on then "on (press to take off)" else "off (press to put on)")) then
+            gear_toggle()
         end
         dim("F6 Chaser HQ   F7 van radar   F8 vehicle   F9 storm")
     end, { x = 760, y = 48, w = 430, auto_resize = true })

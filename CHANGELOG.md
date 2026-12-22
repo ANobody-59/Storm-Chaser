@@ -22,6 +22,7 @@ First public release.
   (strict / slurs only / off) and Twitch moderation carried over to the overlay.
   Untested with a live stream.
 - Chase vehicle marked on the map with the game's personal-vehicle car icon.
+- Chaser gear: a storm-chasing outfit for Jason and Lucia, toggled in Chaser HQ.
 
 ### Known issues
 
@@ -29,3 +30,5 @@ First public release.
 - The phone camera doesn't work in vehicles (the game blocks it).
 - Tornadoes are experimental; the funnel still pulses a little.
 - Twitch chat is untested with a live stream.
+- The chase van shows two map icons (ours, labelled "Chase vehicle", and the
+  game's own).
