@@ -228,6 +228,9 @@ local storm_opts = {
         { name = "1 HOUR", min = 60 }, { name = "2 HOURS", min = 120 }, { name = "5 HOURS", min = 300 }, { name = "10 HOURS", min = 600 } },
     TORNADO = { { name = "OFF", mult = 0 }, { name = "SOMETIMES", mult = 1 }, { name = "OFTEN", mult = 3 }, { name = "ONLY", mult = -1 } },
     gap = load("storm_gap", 2) :: number,
+    -- Photo tools (VISE Menu page): a "still" storm forms close by and doesn't move or age.
+    frozen = false,
+    photo = false, -- the next start_storm is a photo spawn (close, frozen)
     tornado = load("tornado_mode", 2) :: number,
 }
 if storm_opts.GAPS[storm_opts.gap] == nil then
@@ -755,7 +758,8 @@ local function start_storm(px: number, py: number, pz: number)
     local best = 99
     for _ = 1, 32 do
         local a = rand() * math.pi * 2
-        local dd = lerp(CONFIG.spawn_min_m, CONFIG.spawn_max_m, rand())
+        local dd = if storm_opts.photo then (if storm_type.tornado then lerp(350, 450, rand()) else lerp(700, 900, rand()))
+            else lerp(CONFIG.spawn_min_m, CONFIG.spawn_max_m, rand())
         local w = land.wet(px + math.cos(a) * dd, py + math.sin(a) * dd, ZONES[1].radius)
         if w < best then
             best, ang, d = w, a, dd
@@ -774,6 +778,12 @@ local function start_storm(px: number, py: number, pz: number)
     vx, vy = math.cos(drift_ang) * CONFIG.drift_mps, math.sin(drift_ang) * CONFIG.drift_mps
     storm_on = true
     storm_age = 0
+    storm_opts.frozen = storm_opts.photo
+    if storm_opts.photo then
+        storm_opts.photo = false
+        vx, vy = 0, 0
+        vise.log(TAG .. "photo storm: frozen in place")
+    end
     footage_value, filmed_s, money_shots = 0, 0, 0
     blip_timer = 0
     place_blip()
@@ -921,6 +931,7 @@ local function end_storm(reason: string)
         return
     end
     storm_on = false
+    storm_opts.frozen = false
     zone, dist_m, storm_fade = CLEAR, 0, 1
     remove_blip()
     pay_tips()
@@ -1465,6 +1476,7 @@ local function broadcast(dt: number, active: boolean)
         twitch = twitch_ui.enabled,
         gap_name = storm_opts.GAPS[storm_opts.gap].name,
         tornado_name = storm_opts.TORNADO[storm_opts.tornado].name,
+        frozen = storm_opts.frozen,
         filter = twitch_ui.filter,
         earned = earned,
         storms_chased = storms_chased,
@@ -1982,6 +1994,20 @@ pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
         pending_start = true
     elseif cmd == "end_storm" then
         pending_end = true
+    elseif cmd == "photo_storm" or cmd == "photo_tornado" then
+        -- Photo spawn: a strong hurricane (Cat 4) or a tornado, close by and frozen.
+        -- If a storm is already running it is just frozen where it is.
+        if storm_on then
+            storm_opts.frozen = true
+        else
+            forced_cat = if cmd == "photo_storm" then 5 elseif rand() < 0.5 then #STORM_TYPES - 1 else #STORM_TYPES
+            storm_opts.photo = true
+            pending_start = true
+        end
+    elseif cmd == "toggle_freeze" then
+        if storm_on then
+            storm_opts.frozen = not storm_opts.frozen
+        end
     elseif cmd == "go_live" then
         go_live()
     elseif cmd == "end_stream" then
@@ -2799,18 +2825,22 @@ Perf.tick = function(dt: number)
         return
     end
 
-    -- Move the storm.
-    storm_age += dt
-    if storm_type.tornado then
+    -- Move the storm (a frozen photo storm neither moves nor ages).
+    if not storm_opts.frozen then
+        storm_age += dt
+    end
+    if storm_type.tornado and not storm_opts.frozen then
         -- Tornadoes wander: the track bends slowly one way, then the other.
         local turn = math.sin(storm_age * 0.11 + sz * 0.01) * 0.22 * dt
         local c, sn = math.cos(turn), math.sin(turn)
         vx, vy = vx * c - vy * sn, vx * sn + vy * c
     end
-    land.steer(dt)
-    PL.mark(PR, "land_steer")
-    sx += vx * dt
-    sy += vy * dt
+    if not storm_opts.frozen then
+        land.steer(dt)
+        PL.mark(PR, "land_steer")
+        sx += vx * dt
+        sy += vy * dt
+    end
     blip_timer -= dt
     if blip_timer <= 0 then
         blip_timer = CONFIG.blip_update_s

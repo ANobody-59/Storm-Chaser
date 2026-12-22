@@ -45,6 +45,7 @@ local st = {
     pose_seen = false,
     pose_on = false,
     pose_style = "Arm out",
+    frozen = false,
     dirty = true, -- labels need refreshing from st
     asked = false, -- status requests sent (first tick)
     ask_again = 5.0, -- once more after this many seconds if a script hasn't answered
@@ -82,6 +83,16 @@ local function on_start_tornado()
 end
 local function on_end_storm()
     send("end_storm")
+end
+local function on_photo_storm()
+    send("photo_storm")
+end
+local function on_photo_tornado()
+    send("photo_tornado")
+end
+local function on_freeze(_on: boolean)
+    send("toggle_freeze")
+    st.dirty = true
 end
 local function on_stream()
     send("toggle_stream")
@@ -141,6 +152,10 @@ page:add_action("info", "Career: -", "Your Storm Chaser career and the storm rig
 page:add_action("start_storm", "Start a storm", "A hurricane or tropical storm forms 1.6-2.2 km away (F9).", on_start_storm)
 page:add_action("start_tornado", "Start a tornado [EXPERIMENTAL]", "An EF2 or EF4 touches down nearby. Fast, short-lived, pays 2-3x.", on_start_tornado)
 page:add_action("end_storm", "Call off the storm", "Ends the storm now; its footage is saved to Chaser HQ > FOOTAGE (F9).", on_end_storm)
+-- Photo tools: storms that stay put for screenshots.
+page:add_action("photo_storm", "Photo: still hurricane", "A Category 4 forms about 800 m away and doesn't move or die out. If a storm is running, freezes it instead.", on_photo_storm)
+page:add_action("photo_tornado", "Photo: still tornado [EXPERIMENTAL]", "A tornado touches down about 400 m away and stays put. If a storm is running, freezes it instead.", on_photo_tornado)
+page:add_toggle("freeze", "Freeze the storm in place", "Stops the current storm moving and ageing; turn off to let it go.", false, on_freeze)
 page:add_action("stream", "Go live on Snapmatic", "Viewers and tips while you film the storm with the phone camera.", on_stream)
 page:add_action("call_vehicle", "Call chase vehicle", "A driver brings your selected chase vehicle to you (F8).", on_vehicle)
 page:add_action("open_hq", "Open Chaser HQ", "Opens (or closes) the Chaser HQ screen: LIVE, FOOTAGE, GARAGE, SETTINGS (F6).", on_hq)
@@ -172,6 +187,8 @@ local function refresh()
     page:set_label("start_storm", if st.storm_on then "Start a storm (one is already active)" else "Start a storm")
     page:set_label("start_tornado", if st.storm_on then "Start a tornado [EXPERIMENTAL] (storm active)" else "Start a tornado [EXPERIMENTAL]")
     page:set_label("end_storm", if st.storm_on then "Call off the storm" else "Call off the storm (no storm)")
+    page:set_toggle("freeze", st.frozen)
+    page:set_label("freeze", if st.storm_on then "Freeze the storm in place" else "Freeze the storm in place (no storm)")
     page:set_label("stream", if st.live then "End stream" else "Go live on Snapmatic")
     page:set_label("gear", if not st.gear_seen then "Chaser gear (needs storm_gear.luau)" elseif st.gear_busy then "Chaser gear (changing...)" else "Chaser gear")
     page:set_toggle("gear", st.gear_on)
@@ -227,6 +244,7 @@ vise.events.on("storm_chaser:state", function(p: any)
     st.gap_name = str_or(p.gap_name, st.gap_name)
     st.tornado_name = str_or(p.tornado_name, st.tornado_name)
     st.filter = str_or(p.filter, st.filter)
+    st.frozen = p.frozen == true
     st.earned = num_or(p.earned, st.earned)
     st.storms = num_or(p.storms_chased, st.storms)
     st.dirty = true

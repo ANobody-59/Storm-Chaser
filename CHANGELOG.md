@@ -28,6 +28,8 @@ First public release.
   how often storms are tornadoes (off / sometimes / often / only).
 - Storm Chaser page in VISE Menu (F4 › Extensions & Custom Menus).
 - Filming pose for photo-mode screenshots, with four pose styles (VISE Menu page).
+- Photo tools (VISE Menu page): a still hurricane or tornado that forms close by
+  and stays put, and a "freeze the storm in place" switch.
 
 ### Known issues
 
