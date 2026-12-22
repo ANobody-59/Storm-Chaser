@@ -45,12 +45,12 @@
 --   listens "storm_chaser:pose" { action = "toggle" | "on" | "off" | "status" }
 --   emits   "storm_pose:state"  { on = bool, ok = bool, reason = string, method = string }
 --   after every change, once at load (first tick) and on "status".
--- Hotkey F10 by default (CONFIG.hotkey; nil = event bus only). Log lines start with "storm_pose: ".
+-- No hotkey (F10 is VODKA's menu); use the VISE menu page. Log lines start with "storm_pose: ".
 
 type Method = { kind: string, name: string, hash: number }
 
 local CONFIG = {
-    hotkey = "F10" :: string?, -- e.g. "F11"; nil = event bus only
+    hotkey = nil :: string?, -- e.g. "F11"; nil = event bus only
     confirm_s = 1.5,         -- seconds a method has to show up as a scenario before the next one is tried
     keep_unconfirmed = true, -- none confirmed: restart method 1 anyway and leave it on
     grace_s = 1.0,           -- no auto stop right after starting (enter anim, menu click)
@@ -59,13 +59,36 @@ local CONFIG = {
     stick_hold_s = 0.3,      -- held this long -> stop
     end_hold_s = 0.6,        -- confirmed scenario gone this long -> treat as stopped
     gentle_off = true,       -- "off" from the menu: CLEAR_PED_TASKS (exit anim) instead of immediately
-    methods = {
-        { kind = "scenario", name = "stand_cellphone_camera", hash = 0xF7356024 },
-        { kind = "scenario", name = "stand_cellphone_camera_overhead", hash = 0x8DCC66AD },
+    -- Pose styles (cycled from the VISE menu with action "next_style"); the chosen one is
+    -- tried first, then the fallbacks below. Scenario hashes from vise-menu's
+    -- scenario_catalog.hpp (stand_cellphone_camera_selfie is its "Phone: Take Selfie").
+    styles = {
+        { label = "Arm out", m = { kind = "scenario", name = "stand_cellphone_camera_selfie", hash = 0x966B6182 } },
+        { label = "Held up high", m = { kind = "scenario", name = "stand_cellphone_camera_overhead", hash = 0x8DCC66AD } },
+        { label = "Snap photo", m = { kind = "scenario", name = "stand_cellphone_camera", hash = 0xF7356024 } },
+        { label = "Kneeling", m = { kind = "scenario", name = "kneel_cellphone_camera", hash = 0x64FD2914 } },
+    } :: { { label: string, m: Method } },
+    style = 1,
+    fallbacks = {
         { kind = "scenario_at", name = "stand_cellphone_camera", hash = 0xF7356024 },
         { kind = "scenario", name = "stand_cellphone", hash = 0xA98783F1 },
     } :: { Method },
+    methods = {} :: { Method }, -- built from style + fallbacks (rebuild_methods)
 }
+do
+    local saved = vise.storage.get("pose_style")
+    if type(saved) == "number" and CONFIG.styles[saved] ~= nil then
+        CONFIG.style = saved
+    end
+end
+local function rebuild_methods()
+    local list: { Method } = { CONFIG.styles[CONFIG.style].m }
+    for _, m in ipairs(CONFIG.fallbacks) do
+        table.insert(list, m)
+    end
+    CONFIG.methods = list
+end
+rebuild_methods()
 
 local N = vise.native.call
 local MOVE_INPUTS = { vise.joaat("INPUT_MOVE_UD"), vise.joaat("INPUT_MOVE_LR") }
@@ -88,7 +111,8 @@ local function log(msg: string)
 end
 
 local function emit(ok: boolean, reason: string)
-    pcall(vise.events.emit, "storm_pose:state", { on = st.phase ~= "off", ok = ok, reason = reason, method = st.method })
+    pcall(vise.events.emit, "storm_pose:state", { on = st.phase ~= "off", ok = ok, reason = reason, method = st.method,
+        style = CONFIG.styles[CONFIG.style].label })
 end
 
 local function player_ped(): string?
@@ -290,6 +314,17 @@ end
 local function run_action(a: string)
     if a == "status" then
         emit(true, "status")
+    elseif a == "next_style" then
+        CONFIG.style = CONFIG.style % #CONFIG.styles + 1
+        pcall(vise.storage.set, "pose_style", CONFIG.style)
+        rebuild_methods()
+        log("pose style: " .. CONFIG.styles[CONFIG.style].label)
+        if st.phase ~= "off" then
+            turn_off("style changed", false, true)
+            turn_on()
+        else
+            emit(true, "style changed")
+        end
     elseif a == "on" then
         if st.phase == "off" then
             turn_on()
@@ -393,7 +428,7 @@ vise.events.on("storm_chaser:pose", function(p: any)
     if action == nil then
         action = "toggle"
     end
-    if action == "toggle" or action == "on" or action == "off" or action == "status" then
+    if action == "toggle" or action == "on" or action == "off" or action == "status" or action == "next_style" then
         pending = action
     else
         log("unknown action " .. tostring(action))
