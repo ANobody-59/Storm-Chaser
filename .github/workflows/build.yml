@@ -4,8 +4,9 @@ name: Build, check and release
 #   - checks every Luau script compiles and uses only known natives
 #   - builds the Twitch plugin (storm_twitch.asi)
 # Pushing a tag like v1.0.0 also:
-#   - sends the plugin to SignPath for signing (a maintainer approves each one)
-#   - packs the whole mod, signed plugin included, into a draft GitHub release
+#   - packs the whole mod, Twitch plugin included, into a draft GitHub release
+#   - scans the plugin and the zip on VirusTotal (needs the VT_API_KEY secret)
+#     and puts the scan links and SHA-256 hashes in the release notes
 
 on:
   push:
@@ -126,29 +127,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Is SignPath set up?
-        id: check
-        env:
-          TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-        run: |
-          if [ -z "$TOKEN" ]; then echo "SignPath secrets not set: the release will carry an UNSIGNED plugin."; echo "ready=false" >> "$GITHUB_OUTPUT"; else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Sign the plugin with SignPath
-        if: steps.check.outputs.ready == 'true'
-        uses: signpath/github-action-submit-signing-request@v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: storm-chaser
-          signing-policy-slug: release-signing
-          artifact-configuration-slug: initial
-          github-artifact-id: ${{ needs.build-plugin.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 3600
-          output-artifact-directory: plugin-out
-
-      - name: Use the unsigned plugin (SignPath not set up yet)
-        if: steps.check.outputs.ready != 'true'
+      - name: Get the plugin build
         uses: actions/download-artifact@v4
         with:
           name: storm-twitch-unsigned
@@ -164,12 +143,47 @@ jobs:
           cp README.md LICENSE CHANGELOG.md "$PKG/"
           zip -r "storm-chaser-${{ github.ref_name }}.zip" "$PKG"
 
+      - name: Hashes
+        id: hash
+        run: |
+          echo "asi=$(sha256sum plugin-out/storm_twitch.asi | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "zip=$(sha256sum storm-chaser-${{ github.ref_name }}.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Is VirusTotal set up?
+        id: vt_check
+        env:
+          KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "VT_API_KEY not set: skipping the VirusTotal upload."; echo "ready=false" >> "$GITHUB_OUTPUT"; else echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Scan on VirusTotal
+        if: steps.vt_check.outputs.ready == 'true'
+        uses: crazy-max/ghaction-virustotal@v5
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          request_rate: 4
+          files: |
+            plugin-out/storm_twitch.asi
+            storm-chaser-${{ github.ref_name }}.zip
+
       - name: Draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNED: ${{ steps.check.outputs.ready }}
+          ASI_SHA: ${{ steps.hash.outputs.asi }}
+          ZIP_SHA: ${{ steps.hash.outputs.zip }}
         run: |
-          NOTE="See CHANGELOG.md."
-          if [ "$SIGNED" = "true" ]; then NOTE="$NOTE Free code signing provided by SignPath.io, certificate by SignPath Foundation."; else NOTE="$NOTE The Twitch plugin in this build is not signed."; fi
+          cat > notes.md <<EOF
+          See CHANGELOG.md for what's new.
+
+          **VirusTotal scans**
+          - Twitch plugin \`storm_twitch.asi\`: https://www.virustotal.com/gui/file/${ASI_SHA}
+          - Whole download: https://www.virustotal.com/gui/file/${ZIP_SHA}
+
+          SHA-256
+          - storm_twitch.asi: \`${ASI_SHA}\`
+          - storm-chaser-${{ github.ref_name }}.zip: \`${ZIP_SHA}\`
+
+          The Twitch plugin is optional and not code-signed; its full source is in this repository.
+          EOF
           gh release create "${{ github.ref_name }}" "storm-chaser-${{ github.ref_name }}.zip" \
-            --repo "${{ github.repository }}" --draft --title "Storm Chaser ${{ github.ref_name }}" --notes "$NOTE"
+            --repo "${{ github.repository }}" --draft --title "Storm Chaser ${{ github.ref_name }}" --notes-file notes.md

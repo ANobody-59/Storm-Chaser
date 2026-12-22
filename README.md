@@ -10,7 +10,7 @@ tornadoes form near you and drift across Leonida. Chase them, film them on your
 phone, stream them live to a chat that reacts to what you're seeing, and sell the
 footage for real in-game cash.
 
-**[Code signing policy](CODE_SIGNING_POLICY.md)** · **[Download the latest release](../../releases/latest)** · **[Changelog](CHANGELOG.md)**
+**[Download the latest release](../../releases/latest)** · **[VirusTotal scans](#is-it-safe)** · **[Changelog](CHANGELOG.md)**
 
 ## Features
 
@@ -95,8 +95,20 @@ You can set `frame_gen_compat` in `vise.ini` back to what it was.
 - The tornado funnel is built from smoke effects, so it looks dark. The game
   can stutter briefly near it.
 - Tornadoes only pick up parked cars where pedestrians are nearby.
-- Windows or an antivirus may warn about the Twitch plugin until signed builds
-  have built up reputation. The plugin is optional.
+- The Twitch plugin isn't code-signed, so Windows or an antivirus may warn
+  about it. It's optional; see [Is it safe?](#is-it-safe).
+
+## Is it safe?
+
+- The mod itself is plain-text Luau scripts plus images, sounds and fonts.
+  You can read every line in `scripts/`.
+- The only program file is the optional Twitch plugin, `storm_twitch.asi`.
+  It's built from the source in `twitch-plugin/` by GitHub Actions, not on
+  anyone's PC, and every release is scanned on **VirusTotal**. The scan links
+  and SHA-256 hashes are in each [release's notes](../../releases).
+- It isn't code-signed, so some antivirus programs may flag it just for being
+  an unsigned DLL that opens a network connection. If you'd rather not run it,
+  skip it: the rest of the mod works without it.
 
 ## Privacy
 

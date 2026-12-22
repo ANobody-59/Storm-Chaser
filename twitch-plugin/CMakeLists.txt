@@ -22,8 +22,7 @@ set_target_properties(storm_twitch PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out")
 
 if(WIN32)
-    # File details (Properties > Details): product name and version must be
-    # identical on every build for SignPath's metadata checks.
+    # File details (Properties > Details): product name, version and copyright.
     configure_file(src/version.rc.in "${CMAKE_BINARY_DIR}/version.rc" @ONLY)
     target_sources(storm_twitch PRIVATE "${CMAKE_BINARY_DIR}/version.rc")
     set_target_properties(storm_twitch PROPERTIES SUFFIX ".asi")

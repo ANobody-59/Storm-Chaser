@@ -9,7 +9,7 @@ Storm Chaser's Snapmatic LIVE chat overlay.
   channel you type into the settings file, and nowhere else.
 - **Off until you set it up.** With no channel set, it makes no connection.
 
-**[Code signing policy](../CODE_SIGNING_POLICY.md)**
+Each release is scanned on VirusTotal; the links are in the [release notes](../../../releases).
 
 ## Files
 
@@ -100,7 +100,7 @@ covers its chat service.
 ## Building from source
 
 The source is in `twitch-plugin/`. Official releases are built by GitHub
-Actions and signed through SignPath. To build it yourself on Windows with
+Actions and scanned on VirusTotal. To build it yourself on Windows with
 Visual Studio 2022 and CMake, from the repo root:
 
 ```
