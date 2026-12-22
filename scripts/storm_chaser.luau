@@ -232,7 +232,11 @@ local storm_opts = {
     frozen = false,
     photo = false, -- the next start_storm is a photo spawn (close, frozen)
     tornado = load("tornado_mode", 2) :: number,
+    -- Language (Chaser HQ > SETTINGS, VISE Menu page): lib/storm_lang.luau. Kept in this
+    -- table, not a local of its own (this file is at Luau's 200-local limit).
+    lang = require("storm_lang"),
 }
+storm_opts.lang.init({ owner = true })
 if storm_opts.GAPS[storm_opts.gap] == nil then
     storm_opts.gap = 2
 end
@@ -594,7 +598,7 @@ local function place_blip()
         end
         remove_blip()
     end
-    local opts: any = { coords = { sx, sy, sz }, scale = 1.3, text = "Storm cell" }
+    local opts: any = { coords = { sx, sy, sz }, scale = 1.3, text = storm_opts.lang.t("Storm cell") }
     if ICON.style ~= nil then
         opts.style = ICON.style
     else
@@ -788,8 +792,9 @@ local function start_storm(px: number, py: number, pz: number)
     blip_timer = 0
     place_blip()
     status = "Storm forming"
-    hint(if storm_type.tornado then "TORNADO WARNING  [EXPERIMENTAL]" else "SEVERE WEATHER ALERT", string.format("%s (%s) forming %.1f km away", storm_title(),
-        if storm_type.tornado or storm_type.cat == "TS" then storm_type.cat else "CAT " .. storm_type.cat, d / 1000), 7)
+    local L = storm_opts.lang
+    hint(L.t(if storm_type.tornado then "TORNADO WARNING  [EXPERIMENTAL]" else "SEVERE WEATHER ALERT"), L.t("%s (%s) forming %.1f km away", L.title(storm_title()),
+        if storm_type.tornado or storm_type.cat == "TS" then storm_type.cat else L.t("CAT %s", storm_type.cat), d / 1000), 7)
     vise.log(string.format(TAG .. "%s (cat %s) formed at %.0f %.0f, %.0f m away", storm_title(), storm_type.cat, sx, sy, d))
 end
 
@@ -869,18 +874,18 @@ local function spend(price: number): (boolean, string)
     local cash = wallet_balance()
     local bank = bank_balance()
     if cash == nil and bank == nil then
-        return false, "Can't read your wallet or bank right now"
+        return false, storm_opts.lang.t("Can't read your wallet or bank right now")
     end
     cash, bank = cash or 0, bank or 0
     if cash + bank < price then
-        return false, "You need " .. money(price - cash - bank) .. " more (wallet + bank)"
+        return false, storm_opts.lang.t("You need %s more (wallet + bank)", money(price - cash - bank))
     end
     local from_cash = math.min(cash, price)
     local from_bank = price - from_cash
     if from_cash > 0 then
         local ok, after = pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", WALLET, -from_cash)
         if not (ok and type(after) == "number" and after >= 0) then
-            return false, "The payment didn't go through"
+            return false, storm_opts.lang.t("The payment didn't go through")
         end
     end
     if from_bank > 0 then
@@ -889,7 +894,7 @@ local function spend(price: number): (boolean, string)
             if from_cash > 0 then
                 pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", WALLET, from_cash) -- refund the wallet part
             end
-            return false, "The bank payment didn't go through"
+            return false, storm_opts.lang.t("The bank payment didn't go through")
         end
         vise.log(TAG .. "paid " .. money(from_cash) .. " cash + " .. money(from_bank) .. " from the bank")
     end
@@ -918,7 +923,7 @@ local function add_clip(title: string, value: number, secs: number, shots: numbe
         local v = clip_value(clips[1])
         table.remove(clips, 1)
         pay_out(v)
-        hint("OLDEST CLIP SOLD  " .. money(v), "Library full (10 clips)", 5)
+        hint(storm_opts.lang.t("OLDEST CLIP SOLD  %s", money(v)), storm_opts.lang.t("Library full (10 clips)"), 5)
     end
     table.insert(clips, { title = title, base = math.floor(value + 0.5), age = 0, secs = math.floor(secs), shots = shots })
     save_clips()
@@ -942,10 +947,11 @@ local function end_storm(reason: string)
             best_storm = pay
         end
         add_clip(storm_title() .. (if storm_type.cat == "TS" then "" elseif storm_type.tornado then " (" .. storm_type.cat .. ")" else " (Cat " .. storm_type.cat .. ")"), pay, filmed_s, money_shots)
-        local extra = if money_shots > 0 then string.format(", %d money shot%s", money_shots, if money_shots == 1 then "" else "s") else ""
-        hint("FOOTAGE SAVED  " .. money(pay), string.format("%d s%s - sell it in Chaser HQ (F6)", math.floor(filmed_s), extra), 7)
+        local L = storm_opts.lang
+        local extra = if money_shots == 1 then L.t(", 1 money shot") elseif money_shots > 1 then L.t(", %d money shots", money_shots) else ""
+        hint(L.t("FOOTAGE SAVED  %s", money(pay)), L.t("%d s%s - sell it in Chaser HQ (F6)", math.floor(filmed_s), extra), 7)
     else
-        hint("STORM OVER", "No usable footage this time", 5)
+        hint(storm_opts.lang.t("STORM OVER"), storm_opts.lang.t("No usable footage this time"), 5)
     end
     save()
     idle_timer = 0
@@ -1101,7 +1107,7 @@ function pv.tick(dt: number)
         return
     end
     local opts: any = { coords = { x, y, z }, style = CONFIG.truck_blip_style,
-        sprite = CONFIG.truck_blip_sprite, color = CONFIG.truck_blip_color, text = "Chase vehicle" }
+        sprite = CONFIG.truck_blip_sprite, color = CONFIG.truck_blip_color, text = storm_opts.lang.t("Chase vehicle") }
     local okc, id, err = pcall(GameUI.blip, opts)
     if not (okc and type(id) == "number") then
         opts.text = nil -- no free-text labels here: the style's own name, unnamed
@@ -1176,7 +1182,7 @@ vise.events.on("storm_delivery:status", function(p: any)
     end
     deliv.heard = true
     if p.state == "dispatched" then
-        hint("CHASE VEHICLE", string.format("On the way - about %d s out", math.floor(tonumber(p.eta_s) or 30)), 4)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("On the way - about %d s out", math.floor(tonumber(p.eta_s) or 30)), 4)
     elseif p.state == "arrived" and type(p.x) == "number" then
         deliv.arrived = { x = p.x, y = p.y, z = p.z }
         deliv.adopt_t = 0
@@ -1207,13 +1213,13 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
     end
     if exists(truck) then
         if in_truck then
-            hint("CHASE VEHICLE", "You're already in it", 3)
+            hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("You're already in it"), 3)
             return
         end
         local okt, tx, ty = pcall(N, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", truck, true)
         local far = not okt or type(tx) ~= "number" or (tx - px) ^ 2 + ((ty :: number) - py) ^ 2 > 120 * 120
         if not far then
-            hint("CHASE VEHICLE", "Yours is parked nearby - follow the car on your map", 4)
+            hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("Yours is parked nearby - follow the car on your map"), 4)
             return
         end
         -- Far away: leave it and have a fresh one driven over.
@@ -1221,7 +1227,7 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
         truck = nil
     end
     if vise.native.resolve("VISE::_CREATE_VEHICLE") == nil then
-        hint("CHASE VEHICLE", "This VISE can't spawn vehicles", 4)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("This VISE can't spawn vehicles"), 4)
         return
     end
     truck_model = VEHICLES[vehicle_pick].hash
@@ -1233,10 +1239,10 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
         deliv.heard, deliv.arrived, deliv.adopt_t = false, nil, 0
         vise.events.emit("storm_chaser:deliver", { model = truck_model, name = VEHICLES[vehicle_pick].name, idx = vehicle_pick,
             owned = CONFIG.truck_owned_flag })
-        hint("CHASE VEHICLE", "Ordered - a driver is bringing your " .. VEHICLES[vehicle_pick].name, 4)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("Ordered - a driver is bringing your %s", storm_opts.lang.vehicle(VEHICLES[vehicle_pick].name)), 4)
         return
     elseif deliv.busy then
-        hint("CHASE VEHICLE", "It's already on the way", 3)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("It's already on the way"), 3)
         return
     end
     deliv.failed_once = false
@@ -1333,7 +1339,7 @@ local function truck_tick(dt: number, ped: string)
                         if deliv.idx == RIOT_INDEX then
                             riot.paint(v)
                         end
-                        hint("CHASE VEHICLE IS HERE", deliv.name .. " - hop in", 5)
+                        hint(storm_opts.lang.t("CHASE VEHICLE IS HERE"), storm_opts.lang.t("%s - hop in", storm_opts.lang.vehicle(deliv.name)), 5)
                         vise.log(TAG .. "delivered " .. deliv.name)
                         deliv.busy, deliv.arrived = false, nil
                         break
@@ -1342,7 +1348,7 @@ local function truck_tick(dt: number, ped: string)
             end
             if deliv.busy and deliv.adopt_t > 8 then
                 vise.log(TAG .. "delivered vehicle not found at the drop-off")
-                hint("CHASE VEHICLE", "It's parked nearby", 4)
+                hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("It's parked nearby"), 4)
                 deliv.busy, deliv.arrived = false, nil
             end
         end
@@ -1358,7 +1364,7 @@ local function truck_tick(dt: number, ped: string)
         if not (okl and loaded) then
             if o.waited > 6 then
                 vise.log(TAG .. "vehicle model did not load: " .. VEHICLES[vehicle_pick].name)
-                hint("CHASE VEHICLE", VEHICLES[vehicle_pick].name .. " wouldn't load - pick another in the menu", 5)
+                hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("%s wouldn't load - pick another in the menu", storm_opts.lang.vehicle(VEHICLES[vehicle_pick].name)), 5)
                 release_model()
                 order = nil
             end
@@ -1378,7 +1384,7 @@ local function truck_tick(dt: number, ped: string)
             return
         end
         vise.log(TAG .. "truck refused: " .. (if ok then "the game refused the request" else tostring(taken)))
-        hint("CHASE VEHICLE", "The game refused the truck", 4)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("The game refused the truck"), 4)
         release_model()
         order = nil
         return
@@ -1396,14 +1402,14 @@ local function truck_tick(dt: number, ped: string)
             end
             release_model()
             order = nil
-            hint("CHASE VEHICLE READY", o.name .. " is parked right here - hop in", 5)
+            hint(storm_opts.lang.t("CHASE VEHICLE READY"), storm_opts.lang.t("%s is parked right here - hop in", storm_opts.lang.vehicle(o.name)), 5)
             vise.log(TAG .. "truck spawned (closest-vehicle flags " .. flags .. ")")
             return
         end
     end
     if o.waited > 4 then
         vise.log(TAG .. "truck was made but not found near the spot")
-        hint("CHASE VEHICLE", "It's parked in front of you", 4)
+        hint(storm_opts.lang.t("CHASE VEHICLE"), storm_opts.lang.t("It's parked in front of you"), 4)
         release_model()
         order = nil
     end
@@ -1560,6 +1566,42 @@ end
 local recent_msgs: { string } = {}
 local recent_users: { string } = {}
 local regulars: { string } = {}
+
+-- Viewer chat follows the language setting: lib/storm_chat_<code>.luau and
+-- lib/storm_chat_tornado_<code>.luau (English = storm_chat / storm_chat_tornado).
+-- Static requires (the validator warns on built names); kept in chat_sets (local limit).
+chat_sets.loaders = {
+    en = function() return require("storm_chat"), require("storm_chat_tornado") end,
+    es = function() return require("storm_chat_es"), require("storm_chat_tornado_es") end,
+    ["pt-BR"] = function() return require("storm_chat_pt_br"), require("storm_chat_tornado_pt_br") end,
+    fr = function() return require("storm_chat_fr"), require("storm_chat_tornado_fr") end,
+    de = function() return require("storm_chat_de"), require("storm_chat_tornado_de") end,
+    it = function() return require("storm_chat_it"), require("storm_chat_tornado_it") end,
+    pl = function() return require("storm_chat_pl"), require("storm_chat_tornado_pl") end,
+    tr = function() return require("storm_chat_tr"), require("storm_chat_tornado_tr") end,
+}
+chat_sets.apply_lang = function(code: string)
+    local loader = chat_sets.loaders[code] or chat_sets.loaders.en
+    local ok, h, t = pcall(loader)
+    if not ok or type(h) ~= "table" or type(h.pools) ~= "table" then
+        vise.log(TAG .. "viewer chat for '" .. tostring(code) .. "' unavailable (" .. tostring(h) .. "); keeping the current chat")
+        return
+    end
+    chat_sets.hurricane = h
+    chat_sets.tornado = if type(t) == "table" and type(t.pools) == "table" then t else nil
+    local cur = if chat_sets.on_tornado and chat_sets.tornado ~= nil then chat_sets.tornado else h
+    CM = cur
+    POOLS = cur.pools
+    PLACES = if type(cur.places) == "table" then cur.places else FALLBACK.places
+    -- New language, new crowd: forget the old regulars and recent lines.
+    table.clear(regulars)
+    table.clear(recent_users)
+    table.clear(recent_msgs)
+end
+pcall(storm_opts.lang.on_change, chat_sets.apply_lang)
+if storm_opts.lang.get() ~= "en" then
+    chat_sets.apply_lang(storm_opts.lang.get())
+end
 
 local function remember(ring: { string }, item: string, cap: number)
     table.insert(ring, item)
@@ -1738,8 +1780,8 @@ local function go_live()
     stream.peak = 0
     stream.offline_t = 0
     live_t = 0
-    say("you're live! storm chase stream started", "system", "Snapmatic")
-    hint("YOU'RE LIVE", "Film the storm to keep your viewers", 4)
+    say(storm_opts.lang.t("you're live! storm chase stream started"), "system", "Snapmatic")
+    hint(storm_opts.lang.t("YOU'RE LIVE"), storm_opts.lang.t("Film the storm to keep your viewers"), 4)
 end
 
 local function end_stream()
@@ -1750,7 +1792,7 @@ local function end_stream()
     stream.live = false
     stream_stats.live = false
     table.clear(stream.chat)
-    hint("STREAM ENDED", string.format("Peak %s viewers, %s in tips", if stream.peak >= 1000 then string.format("%.1fK", stream.peak / 1000) else tostring(stream.peak), money(stream.session)), 6)
+    hint(storm_opts.lang.t("STREAM ENDED"), storm_opts.lang.t("Peak %s viewers, %s in tips", if stream.peak >= 1000 then string.format("%.1fK", stream.peak / 1000) else tostring(stream.peak), money(stream.session)), 6)
 end
 
 local function stream_tick(dt: number, on_air: boolean, foot: boolean)
@@ -1895,7 +1937,7 @@ local function stream_tick(dt: number, on_air: boolean, foot: boolean)
             local amt = pick(TIPS)
             stream.pending += amt
             local note = chat_msg("tip")
-            say("tipped " .. money(amt) .. (if note ~= "" then "  " .. note else ""), "tip")
+            say(storm_opts.lang.t("tipped %s", money(amt)) .. (if note ~= "" then "  " .. note else ""), "tip")
         end
     end
 
@@ -1944,7 +1986,7 @@ pcall(vise.events.on, "storm_gear:state", function(p: any)
     hq.gear_on = p.on == true
     hq.gear_busy = p.reason == "busy"
     if p.ok == false and type(p.reason) == "string" and p.reason ~= "busy" and p.reason ~= "loaded" and p.reason ~= "" then
-        hint("CHASER GEAR", p.reason, 4)
+        hint(storm_opts.lang.t("CHASER GEAR"), storm_opts.lang.msg(p.reason), 4)
     end
 end)
 local function gear_toggle()
@@ -2052,38 +2094,41 @@ end)
 
 local function hq_rows(): { HqRow }
     local rows: { HqRow } = {}
+    local L = storm_opts.lang
+    local t, lines = L.t, L.lines
     if hq.page == 1 then
         if stream.live then
-            table.insert(rows, { text = "End stream", sub = string.format("%s watching  -  %s in tips", short(stream.viewers), money(stream.session + stream.pending)), hot = true, act = end_stream,
-                detail = { title = "End the stream", lines = { "Tips so far go to your wallet.", "Storm footage keeps saving to FOOTAGE." } } })
+            table.insert(rows, { text = t("End stream"), sub = t("%s watching  -  %s in tips", short(stream.viewers), money(stream.session + stream.pending)), hot = true, act = end_stream,
+                detail = { title = t("End the stream"), lines = lines("Tips so far go to your wallet.\nStorm footage keeps saving to %s.", t("FOOTAGE")) } })
         else
-            table.insert(rows, { text = "Go live on Snapmatic", sub = "Viewers and tips while you film", hot = true, act = go_live,
-                detail = { title = "Go live", lines = { "Film storms with the phone camera.", "Closer and stronger = more viewers.", "Viewers tip; lightning shots pay big." } } })
+            table.insert(rows, { text = t("Go live on Snapmatic"), sub = t("Viewers and tips while you film"), hot = true, act = go_live,
+                detail = { title = t("Go live"), lines = lines("Film storms with the phone camera.\nCloser and stronger = more viewers.\nViewers tip; lightning shots pay big.") } })
         end
         if storm_on then
-            table.insert(rows, { text = "Call off the storm", sub = storm_title() .. "  -  " .. string.format("%.1f km", dist_m / 1000), act = function() pending_end = true end,
-                detail = { title = "Call it off", lines = { "Ends the storm now.", "Its footage is saved to FOOTAGE." } } })
+            table.insert(rows, { text = t("Call off the storm"), sub = L.title(storm_title()) .. "  -  " .. string.format("%.1f km", dist_m / 1000), act = function() pending_end = true end,
+                detail = { title = t("Call it off"), lines = lines("Ends the storm now.\nIts footage is saved to %s.", t("FOOTAGE")) } })
         else
-            table.insert(rows, { text = "Start a storm", sub = "A hurricane or tropical storm forms nearby", act = function() pending_start = true end,
-                detail = { title = "Start a storm", lines = { "Forms 1.6-2.2 km away, over land.", "Tropical storm up to Category 5." } } })
-            table.insert(rows, { text = "Start a tornado", sub = "An EF2 or EF4 touches down nearby", tag = "EXPERIMENTAL",
-                detail = { title = "Tornado  [EXPERIMENTAL]", lines = { "Fast, short-lived, pays 2-3x.", "Its look is limited by what scripts", "can draw right now." } },
+            table.insert(rows, { text = t("Start a storm"), sub = t("A hurricane or tropical storm forms nearby"), act = function() pending_start = true end,
+                detail = { title = t("Start a storm"), lines = lines("Forms 1.6-2.2 km away, over land.\nTropical storm up to Category 5.") } })
+            table.insert(rows, { text = t("Start a tornado"), sub = t("An EF2 or EF4 touches down nearby"), tag = t("EXPERIMENTAL"),
+                detail = { title = t("Tornado  [EXPERIMENTAL]"), lines = lines("Fast, short-lived, pays 2-3x.\nIts look is limited by what scripts\ncan draw right now.") },
                 act = function()
                     forced_cat = if rand() < 0.65 then #STORM_TYPES - 1 else #STORM_TYPES
                     pending_start = true
                 end })
         end
-        table.insert(rows, { text = "Call chase vehicle", sub = VEHICLES[vehicle_pick].name .. "  -  driven to you",
-            detail = { title = VEHICLES[vehicle_pick].name, lines = { "A driver brings it from down the", "road and leaves it with you.", "F8 does the same." } },
+        local vname = L.vehicle(VEHICLES[vehicle_pick].name)
+        table.insert(rows, { text = t("Call chase vehicle"), sub = t("%s  -  driven to you", vname),
+            detail = { title = vname, lines = lines("A driver brings it from down the\nroad and leaves it with you.\nF8 does the same.") },
             act = function() pending_truck = true end })
-        table.insert(rows, { text = "Chaser gear", sub = if hq.gear_seen then "Storm-chasing outfit" else "Needs storm_gear.luau",
-            right = if hq.gear_busy then "..." elseif hq.gear_on then "ON" else "OFF", act = gear_toggle,
-            detail = { title = "Chaser gear", lines = { "Puts on a storm-chasing outfit", "(windbreaker, cap, cargos, boots).", "Press again for your own clothes." } } })
+        table.insert(rows, { text = t("Chaser gear"), sub = if hq.gear_seen then t("Storm-chasing outfit") else t("Needs storm_gear.luau"),
+            right = if hq.gear_busy then "..." elseif hq.gear_on then t("ON") else t("OFF"), act = gear_toggle,
+            detail = { title = t("Chaser gear"), lines = lines("Puts on a storm-chasing outfit\n(windbreaker, cap, cargos, boots).\nPress again for your own clothes.") } })
     elseif hq.page == 2 then
         if #clips == 0 then
-            table.insert(rows, { text = "No footage yet", sub = "Film a storm - clips land here", dim = true })
+            table.insert(rows, { text = t("No footage yet"), sub = t("Film a storm - clips land here"), dim = true })
         else
-            table.insert(rows, { text = "Sell all", sub = #clips .. " clips to Weazel News", right = money(library_value()), hot = true, act = function()
+            table.insert(rows, { text = t("Sell all"), sub = t("%d clips to Weazel News", #clips), right = money(library_value()), hot = true, act = function()
                 -- One payment for the lot (each VISE::_ADD_CASH that changes the wallet
                 -- makes VISE search the HUD's script memory for the money display).
                 local total = 0
@@ -2096,24 +2141,26 @@ local function hq_rows(): { HqRow }
                 end
                 save_clips()
                 save()
-                hint("FOOTAGE SOLD  " .. money(total), "Weazel News bought your whole library", 5)
+                hint(t("FOOTAGE SOLD  %s", money(total)), t("Weazel News bought your whole library"), 5)
             end })
             for i = #clips, 1, -1 do
                 local c = clips[i]
                 local idx = i
-                table.insert(rows, { text = c.title, sub = string.format("%d s  -  %d money shots  -  %s", c.secs, c.shots, clip_age_label(c)), right = money(clip_value(c)),
-                    detail = { title = c.title, bars = { { "Value left", clip_value(c) / math.max(1, c.base) } },
-                        lines = { string.format("%d s filmed, %d money shots", c.secs, c.shots), "Filmed " .. clip_age_label(c), "Sells for " .. money(clip_value(c)) } },
+                local ctitle = L.title(c.title)
+                local age = t(clip_age_label(c))
+                table.insert(rows, { text = ctitle, sub = t("%d s  -  %d money shots  -  %s", c.secs, c.shots, age), right = money(clip_value(c)),
+                    detail = { title = ctitle, bars = { { t("Value left"), clip_value(c) / math.max(1, c.base) } },
+                        lines = { t("%d s filmed, %d money shots", c.secs, c.shots), t("Filmed %s", age), t("Sells for %s", money(clip_value(c))) } },
                     act = function()
-                    local title = clips[idx].title
+                    local title = L.title(clips[idx].title)
                     local v = sell_clip(idx)
-                    hint("FOOTAGE SOLD  " .. money(v), title, 4)
+                    hint(t("FOOTAGE SOLD  %s", money(v)), title, 4)
                 end })
             end
         end
     elseif hq.page == 4 then
-        local function toggle(text: string, sub: string, on: boolean, flip: () -> (), lines: { string })
-            table.insert(rows, { text = text, sub = sub, right = if on then "ON" else "OFF", act = flip, detail = { title = text, lines = lines } })
+        local function toggle(text: string, sub: string, on: boolean, flip: () -> (), lns: { string })
+            table.insert(rows, { text = text, sub = sub, right = if on then t("ON") else t("OFF"), act = flip, detail = { title = text, lines = lns } })
         end
         local function cycle_gap()
             storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
@@ -2123,25 +2170,30 @@ local function hq_rows(): { HqRow }
             storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
             save()
         end
-        local gap_detail = { title = "Time between storms", lines = { "How long after a storm ends the", "next one forms (auto storms on).", "5, 15, 30 or 45 minutes, or", "1, 2, 5 or 10 hours." } }
-        local tornado_detail = { title = "Tornadoes [EXPERIMENTAL]", lines = { "Off: hurricanes only.", "Sometimes: normal odds (~1 in 9).", "Often: about 1 in 3.", "Only: every storm is a tornado." } }
-        table.insert(rows, { text = "Time between storms", sub = "When storms form on their own",
-            right = storm_opts.GAPS[storm_opts.gap].name,
+        local function cycle_lang()
+            L.set(L.next())
+        end
+        table.insert(rows, { text = t("Language"), sub = t("Menus, Chaser HQ, overlay and radar"), right = L.upper(L.name()), act = cycle_lang,
+            detail = { title = t("Language"), lines = lines("Chaser HQ, the VISE Menu page, the\nLIVE overlay and the van radar.") } })
+        local gap_detail = { title = t("Time between storms"), lines = lines("How long after a storm ends the\nnext one forms (auto storms on).\n5, 15, 30 or 45 minutes, or\n1, 2, 5 or 10 hours.") }
+        local tornado_detail = { title = t("Tornadoes [EXPERIMENTAL]"), lines = lines("Off: hurricanes only.\nSometimes: normal odds (~1 in 9).\nOften: about 1 in 3.\nOnly: every storm is a tornado.") }
+        table.insert(rows, { text = t("Time between storms"), sub = t("When storms form on their own"),
+            right = t(storm_opts.GAPS[storm_opts.gap].name),
             act = cycle_gap, detail = gap_detail })
-        table.insert(rows, { text = "Tornadoes", sub = "How often a storm is a tornado",
-            right = storm_opts.TORNADO[storm_opts.tornado].name, act = cycle_tornado, detail = tornado_detail })
-        toggle("Storms form on their own", "A new storm every few minutes", auto_storms, function()
+        table.insert(rows, { text = t("Tornadoes"), sub = t("How often a storm is a tornado"),
+            right = t(storm_opts.TORNADO[storm_opts.tornado].name), act = cycle_tornado, detail = tornado_detail })
+        toggle(t("Storms form on their own"), t("A new storm every few minutes"), auto_storms, function()
             auto_storms = not auto_storms
             save()
-        end, { "Off: storms only start when you", "start one (LIVE tab, F9)." })
-        toggle("Snapmatic LIVE overlay", "The stream card in the top left", show_hud, function()
+        end, lines("Off: storms only start when you\nstart one (%s tab, F9).", t("LIVE")))
+        toggle(t("Snapmatic LIVE overlay"), t("The stream card in the top left"), show_hud, function()
             show_hud = not show_hud
             save()
-        end, { "Viewers, tips, zone and chat." })
-        toggle("Twitch chat", if twitch_ui.connected then "Connected to #" .. twitch_ui.channel else "Needs the storm_twitch plugin", twitch_ui.enabled, function()
+        end, lines("Viewers, tips, zone and chat."))
+        toggle(t("Twitch chat"), if twitch_ui.connected then t("Connected to #%s", twitch_ui.channel) else t("Needs the storm_twitch plugin"), twitch_ui.enabled, function()
             twitch_ui.enabled = not twitch_ui.enabled
             vise.storage.set("twitch_chat", twitch_ui.enabled)
-        end, { "Shows your real Twitch chat in the", "Snapmatic chat. Set the channel in", "storm_twitch.ini next to the plugin." })
+        end, lines("Shows your real Twitch chat in the\nSnapmatic chat. Set the channel in\nstorm_twitch.ini next to the plugin."))
         local FILTER_NAMES = { strict = "STRICT", slurs = "SLURS ONLY", off = "OFF" }
         local function cycle_filter()
             twitch_ui.filter = if twitch_ui.filter == "strict" then "slurs" elseif twitch_ui.filter == "slurs" then "off" else "strict"
@@ -2150,48 +2202,49 @@ local function hq_rows(): { HqRow }
                 pcall(chat_sets.filter.set_level, twitch_ui.filter)
             end
         end
-        local filter_detail = { title = "Twitch chat filter", lines = { "Strict: swear words starred out,", "messages with slurs hidden.", "Slurs only: just hides slurs.", "Off: chat shown as typed." } }
-        table.insert(rows, { text = "Twitch chat filter", sub = "Stars out swearing, hides slurs",
-            right = FILTER_NAMES[twitch_ui.filter] or "STRICT", act = cycle_filter, detail = filter_detail })
-        toggle("Storm sirens", "Warning sirens around storms", sirens_on, function()
+        local filter_detail = { title = t("Twitch chat filter"), lines = lines("Strict: swear words starred out,\nmessages with slurs hidden.\nSlurs only: just hides slurs.\nOff: chat shown as typed.") }
+        table.insert(rows, { text = t("Twitch chat filter"), sub = t("Stars out swearing, hides slurs"),
+            right = t(FILTER_NAMES[twitch_ui.filter] or "STRICT"), act = cycle_filter, detail = filter_detail })
+        toggle(t("Storm sirens"), t("Warning sirens around storms"), sirens_on, function()
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
-        end, { "Siren towers wail around", "storms and tornadoes." })
+        end, lines("Siren towers wail around\nstorms and tornadoes."))
     else
         for i, v in ipairs(VEHICLES) do
             local idx = i
-            local right = if i == vehicle_pick then "SELECTED" elseif owned[i] then "OWNED" else money(v.price)
+            local vname = L.vehicle(v.name)
+            local right = if i == vehicle_pick then t("SELECTED") elseif owned[i] then t("OWNED") else money(v.price)
             local grip = clamp((1.15 - v.wind) / 0.8, 0, 1)
-            table.insert(rows, { text = v.name, sub = string.format("Camera %d%%  -  wind grip %d%%", math.floor(v.dashcam * 100), math.floor(grip * 100)), right = right, hot = i == vehicle_pick,
-                detail = { title = v.name, bars = { { "Camera quality", v.dashcam }, { "Wind grip", grip } },
-                    lines = { if owned[i] then "You own this one." else "Costs " .. money(v.price) .. " (wallet, then bank)." } },
+            table.insert(rows, { text = vname, sub = t("Camera %d%%  -  wind grip %d%%", math.floor(v.dashcam * 100), math.floor(grip * 100)), right = right, hot = i == vehicle_pick,
+                detail = { title = vname, bars = { { t("Camera quality"), v.dashcam }, { t("Wind grip"), grip } },
+                    lines = { if owned[i] then t("You own this one.") else t("Costs %s (wallet, then bank).", money(v.price)) } },
                 act = function()
                 if owned[idx] then
                     vehicle_pick = idx
                     save()
-                    hint("CHASE VEHICLE", v.name .. " selected - F8 to call it", 4)
+                    hint(t("CHASE VEHICLE"), t("%s selected - F8 to call it", vname), 4)
                 else
                     local ok, why = spend(v.price)
                     if ok then
                         owned[idx] = true
                         vehicle_pick = idx
                         save()
-                        hint("BOUGHT  " .. v.name, "F8 to call it", 5)
+                        hint(t("BOUGHT  %s", vname), t("F8 to call it"), 5)
                         vise.log(TAG .. "bought " .. v.name .. " for " .. v.price)
                     else
-                        hint("CAN'T BUY", why, 4)
+                        hint(t("CAN'T BUY"), why, 4)
                     end
                 end
             end })
         end
         if owned[RIOT_INDEX] then
-            table.insert(rows, { text = "Brute Riot paint", sub = "Applied when you call it (and now, if you're in it)", right = string.upper(riot.looks[riot.pick].name), act = function()
+            table.insert(rows, { text = t("Brute Riot paint"), sub = t("Applied when you call it (and now, if you're in it)"), right = L.upper(t(riot.looks[riot.pick].name)), act = function()
                 riot.pick = riot.pick % #riot.looks + 1
                 vise.storage.set("riot_look", riot.pick)
                 if truck ~= nil and truck_index == RIOT_INDEX and exists(truck) then
                     riot.paint(truck)
                 end
-                hint("BRUTE RIOT", riot.looks[riot.pick].name .. " paint", 3)
+                hint("BRUTE RIOT", t("%s paint", t(riot.looks[riot.pick].name)), 3)
             end })
         end
     end
@@ -2338,7 +2391,7 @@ local function hq_tick(dt: number, ped: string)
         else
             if not hq.told then
                 hq.told = true
-                hint("CHASER HQ", "Put your phone away to use Chaser HQ", 4)
+                hint("CHASER HQ", storm_opts.lang.t("Put your phone away to use Chaser HQ"), 4)
             end
             return
         end
@@ -2407,6 +2460,7 @@ local function hq_draw()
     if not hq.open or hq.on_phone then
         return
     end
+    local L = storm_opts.lang
     local okv, vw, vh = pcall(vise.ui.viewport_size)
     if not okv or type(vw) ~= "number" or vw <= 0 then
         vw, vh = 1920, 1080
@@ -2423,6 +2477,7 @@ local function hq_draw()
         pcall((vise.ui :: any).draw_rect_outline, ox + x * u, oy + y * u, w * u, h * u, r, g, b, a, (rd or 0) * u, 1)
     end
     local function Tx(x: number, y: number, t: string, f: string, r: number, g: number, b: number, a: number?)
+        t = L.fold(t) -- the Barlow fonts are loaded with Latin-1 only
         local id = hq_fonts[f]
         if id ~= nil then
             pcall(vise.ui.draw_text, ox + x * u, oy + y * u, t, r, g, b, a or 1, id)
@@ -2431,7 +2486,7 @@ local function hq_draw()
         end
     end
     local function Wd(t: string, f: string): number
-        local ok, w = pcall(vise.ui.measure_text, t, hq_fonts[f])
+        local ok, w = pcall(vise.ui.measure_text, L.fold(t), hq_fonts[f])
         return if ok and type(w) == "number" and w > 0 then w / u else #t * 9
     end
     local function Img(path: string, x: number, y: number, w: number, h: number, a: number?): boolean
@@ -2443,7 +2498,7 @@ local function hq_draw()
             return t
         end
         while #t > 3 and Wd(t .. "...", f) > maxw do
-            t = string.sub(t, 1, #t - 1)
+            t = string.gsub(t, "[%z\1-\127\192-\255][\128-\191]*$", "") -- one whole UTF-8 letter
         end
         return t .. "..."
     end
@@ -2476,9 +2531,9 @@ local function hq_draw()
         R(20, 16, 44, 44, 1, 0.3, 0.5, 1, 12)
     end
     Tx(76, 12, "CHASER HQ", "head", 1, 1, 1)
-    Tx(77, 44, HQ_SUBTITLE[hq.page] or "", "body", 0.58, 0.6, 0.7)
+    Tx(77, 44, L.t(HQ_SUBTITLE[hq.page] or ""), "body", 0.58, 0.6, 0.7)
     local mx = PW - 20
-    for _, m in ipairs({ { "BANK", hq.bank }, { "CASH", hq.cash } }) do
+    for _, m in ipairs({ { L.t("BANK"), hq.bank }, { L.t("CASH"), hq.cash } }) do
         local val = if m[2] ~= nil then money(m[2] :: number) else "-"
         local w = math.max(Wd(val, "name"), Wd(m[1] :: string, "small"))
         Tx(mx - Wd(m[1] :: string, "small"), 14, m[1] :: string, "small", 0.5, 0.52, 0.62)
@@ -2494,7 +2549,8 @@ local function hq_draw()
 
     -- Tabs.
     local tx = 22
-    for i, name in ipairs(HQ_TABS) do
+    for i, tab in ipairs(HQ_TABS) do
+        local name = L.t(tab)
         local on = i == hq.page
         local w = Wd(name, "tab")
         Tx(tx, 78, name, "tab", if on then 1 else 0.5, if on then 1 else 0.52, if on then 1 else 0.6)
@@ -2518,25 +2574,25 @@ local function hq_draw()
     R(rx, 126, rw, 140, 0.06, 0.06, 0.1, 1, 12)
     if storm_on then
         local tor = storm_type.tornado == true
-        Tx(rx + 14, 134, if tor then "ACTIVE TORNADO" else "ACTIVE STORM", "small", 0.5, 0.52, 0.62)
-        Tx(rx + 14, 152, fit(storm_title(), "name", rw - 28), "name", 1, 1, 1)
+        Tx(rx + 14, 134, L.t(if tor then "ACTIVE TORNADO" else "ACTIVE STORM"), "small", 0.5, 0.52, 0.62)
+        Tx(rx + 14, 152, fit(L.title(storm_title()), "name", rw - 28), "name", 1, 1, 1)
         local cx2 = rx + 14
         if tor then
             cx2 += chip(cx2, 182, storm_type.cat, 1, 0.45, 0.2) + 6
-            chip(cx2, 182, "EXPERIMENTAL", 0.95, 0.75, 0.2)
+            chip(cx2, 182, L.t("EXPERIMENTAL"), 0.95, 0.75, 0.2)
         else
-            chip(cx2, 182, if storm_type.cat == "TS" then "TROPICAL STORM" else "CATEGORY " .. storm_type.cat, 0.3, 0.6, 1)
+            chip(cx2, 182, if storm_type.cat == "TS" then L.t("TROPICAL STORM") else L.t("CATEGORY %s", storm_type.cat), 0.3, 0.6, 1)
         end
         local zr = ZONES[#ZONES].radius
         local inner = ZONES[1].radius
         local closeness = clamp(1 - (dist_m - inner) / math.max(1, zr - inner), 0, 1)
-        Tx(rx + 14, 214, fit(zone.name .. "  -  " .. (if dist_m < 1000 then string.format("%d m", math.floor(dist_m)) else string.format("%.1f km", dist_m / 1000)), "body", rw - 28), "body", 0.85, 0.87, 0.95)
+        Tx(rx + 14, 214, fit(L.t(zone.name) .. "  -  " .. (if dist_m < 1000 then string.format("%d m", math.floor(dist_m)) else string.format("%.1f km", dist_m / 1000)), "body", rw - 28), "body", 0.85, 0.87, 0.95)
         bar(rx + 14, 240, rw - 28, closeness, 1, 0.35 + 0.4 * (1 - closeness), 0.3)
     else
-        Tx(rx + 14, 134, "NO ACTIVE STORM", "small", 0.5, 0.52, 0.62)
-        Tx(rx + 14, 154, "Skies are clear", "name", 0.85, 0.87, 0.95)
-        Tx(rx + 14, 186, fit("Start one from the LIVE tab", "body", rw - 28), "body", 0.58, 0.6, 0.7)
-        Tx(rx + 14, 208, fit(if auto_storms then "Storms also form on their own" else "Storms only start when you ask", "body", rw - 28), "body", 0.58, 0.6, 0.7)
+        Tx(rx + 14, 134, L.t("NO ACTIVE STORM"), "small", 0.5, 0.52, 0.62)
+        Tx(rx + 14, 154, fit(L.t("Skies are clear"), "name", rw - 28), "name", 0.85, 0.87, 0.95)
+        Tx(rx + 14, 186, fit(L.t("Start one from the %s tab", L.t("LIVE")), "body", rw - 28), "body", 0.58, 0.6, 0.7)
+        Tx(rx + 14, 208, fit(L.t(if auto_storms then "Storms also form on their own" else "Storms only start when you ask"), "body", rw - 28), "body", 0.58, 0.6, 0.7)
     end
 
     local rows = hq_rows()
@@ -2547,12 +2603,12 @@ local function hq_draw()
     R(rx, 276, rw, 150, 0.06, 0.06, 0.1, 1, 12)
     local d = if cur ~= nil then cur.detail else nil
     if cur ~= nil then
-        Tx(rx + 14, 284, "DETAILS", "small", 0.5, 0.52, 0.62)
+        Tx(rx + 14, 284, L.t("DETAILS"), "small", 0.5, 0.52, 0.62)
         Tx(rx + 14, 302, fit(if d ~= nil and d.title ~= nil then d.title :: string else cur.text, "name", rw - 28), "name", 1, 1, 1)
         local ly = 332
         if d ~= nil and d.bars ~= nil then
             for _, b in ipairs(d.bars :: { { any } }) do
-                Tx(rx + 14, ly, b[1] :: string, "small", 0.62, 0.64, 0.74)
+                Tx(rx + 14, ly, fit(b[1] :: string, "small", rw - 80), "small", 0.62, 0.64, 0.74)
                 local pct = string.format("%d%%", math.floor((b[2] :: number) * 100 + 0.5))
                 Tx(rx + rw - 14 - Wd(pct, "small"), ly, pct, "small", 0.85, 0.87, 0.95)
                 bar(rx + 14, ly + 20, rw - 28, b[2] :: number, 1, 0.3, 0.55)
@@ -2577,7 +2633,7 @@ local function hq_draw()
         local function tile(i: number, label: string, value: string, r: number, g: number, b: number, sub: string?)
             local x = cx + (i - 1) * (tw + 10)
             R(x, top, tw, 74, 0.06, 0.06, 0.1, 1, 12)
-            Tx(x + 14, top + 9, label, "small", 0.5, 0.52, 0.62)
+            Tx(x + 14, top + 9, fit(label, "small", tw - 28 - (if sub ~= nil then Wd(sub, "small") + 8 else 0)), "small", 0.5, 0.52, 0.62)
             Tx(x + 14, top + 30, fit(value, "head", tw - 28), "head", r, g, b)
             if sub ~= nil then
                 Tx(x + tw - 14 - Wd(sub, "small"), top + 9, sub, "small", 0.6, 0.62, 0.72)
@@ -2586,13 +2642,13 @@ local function hq_draw()
         if stream.live then
             local paused = stream.offline_t > 0
             local clock = string.format("%02d:%02d", math.floor(live_t / 60), math.floor(live_t % 60))
-            tile(1, "STREAM", if paused then "PAUSED" else "ON AIR", 1, if paused then 0.62 else 0.3, if paused then 0.35 else 0.45, clock)
-            tile(2, "WATCHING", short(stream.viewers), 1, 1, 1)
+            tile(1, L.t("STREAM"), L.t(if paused then "PAUSED" else "ON AIR"), 1, if paused then 0.62 else 0.3, if paused then 0.35 else 0.45, clock)
+            tile(2, L.t("WATCHING"), short(stream.viewers), 1, 1, 1)
         else
-            tile(1, "STREAM", "OFFLINE", 0.6, 0.62, 0.7)
-            tile(2, "WATCHING", "-", 0.6, 0.62, 0.7)
+            tile(1, L.t("STREAM"), L.t("OFFLINE"), 0.6, 0.62, 0.7)
+            tile(2, L.t("WATCHING"), "-", 0.6, 0.62, 0.7)
         end
-        tile(3, "TIPS", money(stream.session + stream.pending), 1, 0.84, 0.38)
+        tile(3, L.t("TIPS"), money(stream.session + stream.pending), 1, 0.84, 0.38)
         top += 86
     end
     local row_h, gap = 50, 6
@@ -2631,7 +2687,7 @@ local function hq_draw()
         end
         if right ~= "" then
             local gold = string.sub(right, 1, 1) == "$"
-            local on = right == "ON" or right == "SELECTED"
+            local on = right == L.t("ON") or right == L.t("SELECTED")
             Tx(cx + cw - 16 - Wd(right, "name"), y + 13, right, "name", if gold then 1 elseif on then 0.45 else 0.62, if gold then 0.84 elseif on then 0.95 else 0.64, if gold then 0.38 elseif on then 0.6 else 0.72)
         end
     end
@@ -2646,8 +2702,8 @@ local function hq_draw()
 
     -- Footer: button hints.
     R(18, 440, PW - 36, 1, 1, 1, 1, 0.07)
-    local hints = if veh_in.in_car then { { "STICK", "move" }, { "STICK < >", "tabs" }, { "D-PAD >", "select" }, { "O / B", "close" } }
-        else { { "D-PAD", "move" }, { "< >", "tabs" }, { "X / A", "select" }, { "O / B", "close" } }
+    local hints = if veh_in.in_car then { { "STICK", L.t("move") }, { "STICK < >", L.t("tabs") }, { "D-PAD >", L.t("select") }, { "O / B", L.t("close") } }
+        else { { "D-PAD", L.t("move") }, { "< >", L.t("tabs") }, { "X / A", L.t("select") }, { "O / B", L.t("close") } }
     local fx = 22
     for _, h in ipairs(hints) do
         local kw = Wd(h[1], "small") + 14
@@ -2656,8 +2712,10 @@ local function hq_draw()
         Tx(fx + kw + 7, 454, h[2], "body", 0.55, 0.57, 0.65)
         fx += kw + 14 + Wd(h[2], "body") + 18
     end
-    local f6 = "F6 opens and closes"
-    Tx(PW - 22 - Wd(f6, "body"), 454, f6, "body", 0.4, 0.42, 0.5)
+    local f6 = L.t("F6 opens and closes")
+    if fx <= PW - 22 - Wd(f6, "body") then -- (dropped when a long translation would overlap it)
+        Tx(PW - 22 - Wd(f6, "body"), 454, f6, "body", 0.4, 0.42, 0.5)
+    end
 end
 
 local hq_tile = { done = false, tries = 0, wait = 0.0 }
@@ -2759,7 +2817,7 @@ Perf.tick = function(dt: number)
         moved_account = true
         local okc, bal = pcall(N, "VISE::_ADD_CASH", "u32,i64->i64", WALLET, account)
         if okc and type(bal) == "number" and bal >= 0 then
-            hint("STORM CHASER", money(account) .. " in earlier footage sales paid to your wallet", 6)
+            hint("STORM CHASER", storm_opts.lang.t("%s in earlier footage sales paid to your wallet", money(account)), 6)
             earned += account
             account = 0
             save()
@@ -2867,7 +2925,7 @@ Perf.tick = function(dt: number)
     if z ~= shown then
         if z ~= zone then
             if z.pay_per_s > zone.pay_per_s and z.pay_per_s > 0 then
-                hint("ENTERING " .. z.name, money(z.pay_per_s * storm_type.pay) .. "/s filming, more on foot", 3)
+                hint(storm_opts.lang.t("ENTERING %s", storm_opts.lang.t(z.name)), storm_opts.lang.t("%s/s filming, more on foot", money(z.pay_per_s * storm_type.pay)), 3)
             end
             next_strike = 0
         end
@@ -2927,7 +2985,7 @@ Perf.tick = function(dt: number)
                 stream_money_shot()
                 money_shots += 1
                 footage_value += CONFIG.money_shot_bonus
-                hint("MONEY SHOT  +" .. money(CONFIG.money_shot_bonus), string.format("Lightning %d m away caught on camera", math.floor(d)), 4)
+                hint(storm_opts.lang.t("MONEY SHOT  +%s", money(CONFIG.money_shot_bonus)), storm_opts.lang.t("Lightning %d m away caught on camera", math.floor(d)), 4)
             end
         end
     end
@@ -3036,6 +3094,7 @@ end
 local K = 1.0 -- current scale, set each frame
 
 local function T(x: number, y: number, text: string, font: string, r: number, g: number, b: number, a: number)
+    text = storm_opts.lang.fold(text) -- the Barlow fonts are loaded with Latin-1 only
     local id = fonts[font]
     if id ~= nil then
         pcall(vise.ui.draw_text, x * K, y * K, text, r, g, b, a, id)
@@ -3047,7 +3106,7 @@ end
 local function W(text: string, font: string): number
     local f = (vise.ui :: any).measure_text
     if type(f) == "function" then
-        local ok, w = pcall(f, text, fonts[font])
+        local ok, w = pcall(f, storm_opts.lang.fold(text), fonts[font])
         if ok and type(w) == "number" and w > 0 then
             return w / K
         end
@@ -3060,11 +3119,10 @@ local function fit(text: string, font: string, maxw: number): string
     if W(text, font) <= maxw then
         return text
     end
-    local n = #text
-    while n > 1 and W(string.sub(text, 1, n) .. "...", font) > maxw do
-        n -= 1
+    while #text > 1 and W(text .. "...", font) > maxw do
+        text = string.gsub(text, "[%z\1-\127\192-\255][\128-\191]*$", "") -- one whole UTF-8 letter
     end
-    return string.sub(text, 1, n) .. "..."
+    return text .. "..."
 end
 
 local function R(x: number, y: number, w: number, h: number, r: number, g: number, b: number, a: number, round: number?)
@@ -3136,7 +3194,7 @@ local function draw_stream(x: number, y: number): number
     end
     local pulse = 0.45 + 0.55 * math.abs(math.sin(live_t * 3.2))
     R(px + 8, y + 19, 7, 7, 1, 1, 1, pulse * fade, 3.5)
-    T(px + 20, y + 13, if paused then "PAUSED" else "LIVE", "tag", 1, 1, 1, fade)
+    T(px + 20, y + 13, if paused then storm_opts.lang.t("PAUSED") else "LIVE", "tag", 1, 1, 1, fade)
     local mins, secs = math.floor(live_t / 60), math.floor(live_t % 60)
     local clock = string.format("%02d:%02d", mins, secs)
     T(x + 440 - 18 - W(clock, "tag"), y + 13, clock, "tag", 0.70, 0.72, 0.80, 1)
@@ -3149,12 +3207,13 @@ local function draw_stream(x: number, y: number): number
     local vt = viewers_text(stream.viewers)
     T(tx + 26, ry, vt, "big", 1, 1, 1, 1)
     local wx = tx + 26 + W(vt, "big") + 6
-    T(wx, ry + 7, "watching", "body", 0.70, 0.72, 0.80, 1)
-    local zx = wx + W("watching", "body") + 14
+    local watching = storm_opts.lang.t("watching")
+    T(wx, ry + 7, watching, "body", 0.70, 0.72, 0.80, 1)
+    local zx = wx + W(watching, "body") + 14
     local zr, zg, zb = zone_colour(zone)
     R(zx, ry + 14, 5, 5, zr, zg, zb, 1, 2.5)
-    local ztext = zone.name .. "  " .. (if dist_m >= 1000 then string.format("%.1f KM", dist_m / 1000) else string.format("%d M", math.floor(dist_m)))
-    T(zx + 11, ry + 6, ztext, "tag", zr, zg, zb, 1)
+    local ztext = storm_opts.lang.t(zone.name) .. "  " .. (if dist_m >= 1000 then string.format("%.1f KM", dist_m / 1000) else string.format("%d M", math.floor(dist_m)))
+    T(zx + 11, ry + 6, fit(ztext, "tag", x + 440 - 14 - zx - 11), "tag", zr, zg, zb, 1)
 
     -- storm intensity bar
     local by, bw = y + 68, 440 - 80 - 18
@@ -3173,7 +3232,7 @@ local function draw_stream(x: number, y: number): number
     local cy = y + 88
     local tips = stream.session + stream.pending
     if tips > 0 then
-        local tt = money(tips) .. " TIPS"
+        local tt = storm_opts.lang.t("%s TIPS", money(tips))
         local tw = W(tt, "tag") + 20
         R(x + 440 - tw, cy, tw, 22, 1, 0.78, 0.20, 0.92, 6)
         T(x + 440 - tw + 10, cy + 2, tt, "tag", 0.10, 0.07, 0.02, 1)
@@ -3222,14 +3281,15 @@ local function draw_offline_pill(x: number, y: number): number
     local dist = if dist_m >= 1000 then string.format("%.1f KM", dist_m / 1000) else string.format("%d M", math.floor(dist_m))
     local zr, zg, zb = zone_colour(zone)
     local label = string.upper(storm_name) .. "  " .. dist
-    local cue = if filming or dashcam then "recording - F6 to go live" else "film it, F6 to go live"
-    local w = W(label, "tag") + W(zone.name, "tag") + W(cue, "body") + 64
+    local cue = storm_opts.lang.t(if filming or dashcam then "recording - F6 to go live" else "film it, F6 to go live")
+    local zname = storm_opts.lang.t(zone.name)
+    local w = W(label, "tag") + W(zname, "tag") + W(cue, "body") + 64
     R(x + 36, y + 1, w, 28, 0.04, 0.04, 0.08, 0.72, 9)
     local tx = x + 48
     T(tx, y + 5, label, "tag", 1, 1, 1, 1)
     tx += W(label, "tag") + 12
-    T(tx, y + 5, zone.name, "tag", zr, zg, zb, 1)
-    tx += W(zone.name, "tag") + 12
+    T(tx, y + 5, zname, "tag", zr, zg, zb, 1)
+    tx += W(zname, "tag") + 12
     T(tx, y + 5, cue, "body", if filming or dashcam then 1 else 0.70, if filming or dashcam then 0.45 else 0.72, if filming or dashcam then 0.55 else 0.80, 1)
     return y + 40
 end
@@ -3307,54 +3367,57 @@ vise.ui.on_menu(function()
         local v, ch = vise.ui.checkbox(label, on)
         return ch and v ~= on
     end
-    vise.ui.window("Storm Chaser  -  Chaser HQ", function()
-        head("CAREER")
-        vise.ui.text("Earned " .. money(earned) .. "    Best storm " .. money(best_storm) .. "    Storms " .. tostring(storms_chased))
+    local L = storm_opts.lang
+    local t = L.t
+    -- "###" keeps the window's ImGui id (and place) the same in every language.
+    vise.ui.window("Storm Chaser  -  Chaser HQ###storm_chaser_hq", function()
+        head(t("CAREER"))
+        vise.ui.text(t("Earned %s    Best storm %s    Storms %s", money(earned), money(best_storm), tostring(storms_chased)))
         if account > 0 then
-            dim("Unpaid on your Storm Chaser account: " .. money(account))
+            dim(t("Unpaid on your Storm Chaser account: %s", money(account)))
         end
         vise.ui.separator()
-        head("STREAM")
+        head(t("STREAM"))
         if stream.live then
-            vise.ui.text(string.format("LIVE  -  %s watching  -  %s tips", short(stream.viewers), money(stream.session + stream.pending)))
-            if vise.ui.button("End stream") then
+            vise.ui.text(t("LIVE  -  %s watching  -  %s tips", short(stream.viewers), money(stream.session + stream.pending)))
+            if vise.ui.button(t("End stream")) then
                 end_stream()
             end
         else
-            dim("Offline")
-            if vise.ui.button("Go live on Snapmatic") then
+            dim(t("Offline"))
+            if vise.ui.button(t("Go live on Snapmatic")) then
                 go_live()
             end
         end
         vise.ui.separator()
-        head("STORM")
+        head(t("STORM"))
         if storm_on then
-            vise.ui.text(string.format("%s  -  %s, %d m away", storm_title(), zone.name, math.floor(dist_m)))
+            vise.ui.text(t("%s  -  %s, %d m away", L.title(storm_title()), t(zone.name), math.floor(dist_m)))
             if storm_type.tornado then
-                dim("Tornadoes are EXPERIMENTAL: the funnel is drawn with smoke effects.")
+                dim(t("Tornadoes are EXPERIMENTAL: the funnel is drawn with smoke effects."))
             end
-            if vise.ui.button("Call off the storm  (F9)") then
+            if vise.ui.button(t("Call off the storm  (F9)")) then
                 pending_end = true
             end
         else
-            dim("Next storm: " .. (if forced_cat ~= nil then STORM_TYPES[forced_cat :: number].label else "random"))
-            for i, t in ipairs(STORM_TYPES) do
+            dim(t("Next storm: %s", if forced_cat ~= nil then t(STORM_TYPES[forced_cat :: number].label) else t("random")))
+            for i, st in ipairs(STORM_TYPES) do
                 if i > 1 then
                     vise.ui.same_line()
                 end
-                local label = t.cat .. (if t.tornado then "*" else "")
+                local label = st.cat .. (if st.tornado then "*" else "")
                 if vise.ui.button(if forced_cat == i then "[" .. label .. "]" else label) then
                     forced_cat = if forced_cat == i then nil else i
                 end
             end
-            dim("* tornado (EXPERIMENTAL)")
-            if vise.ui.button("Start a storm now  (F9)") then
+            dim(t("* tornado (EXPERIMENTAL)"))
+            if vise.ui.button(t("Start a storm now  (F9)")) then
                 pending_start = true
             end
         end
         vise.ui.separator()
-        head("CHASE VEHICLE")
-        vise.ui.text(VEHICLES[vehicle_pick].name)
+        head(t("CHASE VEHICLE"))
+        vise.ui.text(L.vehicle(VEHICLES[vehicle_pick].name))
         for i, v in ipairs(VEHICLES) do
             if i > 1 and i ~= 5 then
                 vise.ui.same_line()
@@ -3366,54 +3429,57 @@ vise.ui.on_menu(function()
                     vehicle_pick = i
                     save()
                 else
-                    hint("CHASE VEHICLE", "Buy the " .. v.name .. " in Chaser HQ > GARAGE", 4)
+                    hint(t("CHASE VEHICLE"), t("Buy the %s in Chaser HQ > %s", L.vehicle(v.name), t("GARAGE")), 4)
                 end
             end
         end
-        if vise.ui.button("Call chase vehicle  (F8)") then
+        if vise.ui.button(t("Call chase vehicle  (F8)")) then
             pending_truck = true
         end
         vise.ui.separator()
-        head("SETTINGS")
-        if vise.ui.button("Time between storms: " .. string.lower(storm_opts.GAPS[storm_opts.gap].name)) then
+        head(t("SETTINGS"))
+        if vise.ui.button(t("Language: %s", L.name())) then
+            L.set(L.next())
+        end
+        if vise.ui.button(t("Time between storms: %s", L.lower(t(storm_opts.GAPS[storm_opts.gap].name)))) then
             storm_opts.gap = storm_opts.gap % #storm_opts.GAPS + 1
             save()
         end
-        if vise.ui.button("Tornadoes: " .. string.lower(storm_opts.TORNADO[storm_opts.tornado].name)) then
+        if vise.ui.button(t("Tornadoes: %s", L.lower(t(storm_opts.TORNADO[storm_opts.tornado].name)))) then
             storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
             save()
         end
-        if toggle("Storms form on their own", auto_storms) then
+        if toggle(t("Storms form on their own"), auto_storms) then
             auto_storms = not auto_storms
             save()
         end
-        if toggle("Snapmatic LIVE overlay", show_hud) then
+        if toggle(t("Snapmatic LIVE overlay"), show_hud) then
             show_hud = not show_hud
             save()
         end
-        if toggle("Overlay on the right side", hud_right) then
+        if toggle(t("Overlay on the right side"), hud_right) then
             hud_right = not hud_right
             save()
         end
-        if toggle("Twitch chat" .. (if twitch_ui.connected then "  (#" .. twitch_ui.channel .. ")" else "  (plugin not connected)"), twitch_ui.enabled) then
+        if toggle(t("Twitch chat") .. (if twitch_ui.connected then "  (#" .. twitch_ui.channel .. ")" else t("  (plugin not connected)")), twitch_ui.enabled) then
             twitch_ui.enabled = not twitch_ui.enabled
             vise.storage.set("twitch_chat", twitch_ui.enabled)
         end
-        if vise.ui.button("Twitch chat filter: " .. (if twitch_ui.filter == "slurs" then "slurs only" elseif twitch_ui.filter == "off" then "off" else "strict")) then
+        if vise.ui.button(t("Twitch chat filter: %s", L.lower(t(if twitch_ui.filter == "slurs" then "SLURS ONLY" elseif twitch_ui.filter == "off" then "OFF" else "STRICT")))) then
             twitch_ui.filter = if twitch_ui.filter == "strict" then "slurs" elseif twitch_ui.filter == "slurs" then "off" else "strict"
             vise.storage.set("chat_filter", twitch_ui.filter)
             if chat_sets.filter ~= nil then
                 pcall(chat_sets.filter.set_level, twitch_ui.filter)
             end
         end
-        if toggle("Storm sirens", sirens_on) then
+        if toggle(t("Storm sirens"), sirens_on) then
             sirens_on = not sirens_on
             vise.storage.set("sirens", sirens_on)
         end
-        if vise.ui.button("Chaser gear: " .. (if hq.gear_busy then "changing..." elseif hq.gear_on then "on (press to take off)" else "off (press to put on)")) then
+        if vise.ui.button(t("Chaser gear: %s", t(if hq.gear_busy then "changing..." elseif hq.gear_on then "on (press to take off)" else "off (press to put on)"))) then
             gear_toggle()
         end
-        dim("F6 Chaser HQ   F7 van radar   F8 vehicle   F9 storm")
+        dim(t("F6 Chaser HQ   F7 van radar   F8 vehicle   F9 storm"))
     end, { x = 760, y = 48, w = 430, auto_resize = true })
     if pushed > 0 then
         pcall(vise.ui.pop_color, pushed)

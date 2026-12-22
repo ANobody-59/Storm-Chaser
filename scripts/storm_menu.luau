@@ -17,10 +17,14 @@
 --             auto, hud, hud_right, twitch, sirens, gap_name, tornado_name, filter,
 --             earned, storms_chased
 --   listens "storm_gear:state" { on, reason } and "storm_pose:state" { on, ok, reason }
+--   emits/listens "storm_chaser:lang" { code } (lib/storm_lang.luau): the language setting
 
 local MenuBridge = require("menu_bridge")
+local Lang = require("storm_lang") -- the mod's language setting (shared with Chaser HQ)
+Lang.init()
 
-local FILTER_NAMES: { [string]: string } = { strict = "strict", slurs = "slurs only", off = "off" }
+-- Filter names as storm_lang keys (the same ones Chaser HQ shows), lower-cased for the labels.
+local FILTER_NAMES: { [string]: string } = { strict = "STRICT", slurs = "SLURS ONLY", off = "OFF" }
 
 -- Last known state (from the events above).
 local st = {
@@ -50,6 +54,7 @@ local st = {
     asked = false, -- status requests sent (first tick)
     ask_again = 5.0, -- once more after this many seconds if a script hasn't answered
     sync_t = 0.0,
+    lang_rev = 0, -- Lang.rev the descriptions were last written in
 }
 
 local function send(cmd: string)
@@ -65,15 +70,10 @@ local function money(n: number): string
     return "$" .. out
 end
 
-local function lower_name(s: string): string
-    return string.lower(s)
-end
-
 -- ---------------------------------------------------------------------------
 -- Page
 -- ---------------------------------------------------------------------------
 local bridge = MenuBridge.new()
-local page = bridge:add_menu("storm_chaser", "Storm Chaser", "Storm chasing: storms, streaming, vehicles, settings")
 
 local function on_start_storm()
     send("start_storm")
@@ -146,63 +146,135 @@ end
 local function on_info()
     send("status")
 end
+local function on_lang()
+    Lang.set(Lang.next()) -- applied here at once and sent to the other Storm Chaser scripts
+    st.dirty = true
+end
 
 -- Actions
-page:add_action("info", "Career: -", "Your Storm Chaser career and the storm right now (click to refresh).", on_info)
-page:add_action("start_storm", "Start a storm", "A hurricane or tropical storm forms 1.6-2.2 km away (F9).", on_start_storm)
-page:add_action("start_tornado", "Start a tornado [EXPERIMENTAL]", "An EF2 or EF4 touches down nearby. Fast, short-lived, pays 2-3x.", on_start_tornado)
-page:add_action("end_storm", "Call off the storm", "Ends the storm now; its footage is saved to Chaser HQ > FOOTAGE (F9).", on_end_storm)
+-- Each item: id, English label (a storm_lang key; refresh() sets the live text),
+-- English description (a key too, re-sent when the language changes).
+local DESC: { [string]: string } = {
+    info = "Your Storm Chaser career and the storm right now (click to refresh).",
+    start_storm = "A hurricane or tropical storm forms 1.6-2.2 km away (F9).",
+    start_tornado = "An EF2 or EF4 touches down nearby. Fast, short-lived, pays 2-3x.",
+    end_storm = "Ends the storm now; its footage is saved to Chaser HQ > %s (F9).",
+    photo_storm = "A Category 4 forms about 800 m away and doesn't move or die out. If a storm is running, freezes it instead.",
+    photo_tornado = "A tornado touches down about 400 m away and stays put. If a storm is running, freezes it instead.",
+    freeze = "Stops the current storm moving and ageing; turn off to let it go.",
+    stream = "Viewers and tips while you film the storm with the phone camera.",
+    call_vehicle = "A driver brings your selected chase vehicle to you (F8).",
+    open_hq = "Opens (or closes) the Chaser HQ screen: %s, %s, %s, %s (F6).",
+    gear = "Storm-chasing outfit (windbreaker, cap, cargos, boots). Needs storm_gear.luau.",
+    pose = "Holds the phone up as if filming, without the phone camera, so photo mode opens. Move to stop. Needs storm_pose.luau.",
+    pose_style = "Click to change: arm out, held up high, snap photo, kneeling.",
+    lang = "Menus, Chaser HQ, the LIVE overlay and the van radar.",
+    auto = "Off: storms only start when you start one.",
+    gap = "Click to change: 5, 15, 30 or 45 minutes, or 1, 2, 5 or 10 hours.",
+    tornado = "Click to change. Off / sometimes (~1 in 9) / often (~1 in 3) / only.",
+    hud = "The stream card: viewers, tips, zone and chat.",
+    hud_right = "Moves the stream card to the right of the screen.",
+    twitch = "Shows your real Twitch chat in the Snapmatic chat (storm_twitch plugin).",
+    filter = "Click to change. Strict: swearing starred, slurs hidden. Slurs only. Off.",
+    sirens = "Siren towers wail around storms and tornadoes.",
+}
+local function desc(id: string): string
+    local t = Lang.t
+    if id == "end_storm" then
+        return t(DESC.end_storm, t("FOOTAGE"))
+    elseif id == "open_hq" then
+        return t(DESC.open_hq, t("LIVE"), t("FOOTAGE"), t("GARAGE"), t("SETTINGS"))
+    end
+    return t(DESC[id])
+end
+local PAGE_DESC = "Storm chasing: storms, streaming, vehicles, settings"
+local page = bridge:add_menu("storm_chaser", "Storm Chaser", Lang.t(PAGE_DESC))
+
+page:add_action("info", "Career: -", desc("info"), on_info)
+page:add_action("start_storm", "Start a storm", desc("start_storm"), on_start_storm)
+page:add_action("start_tornado", "Start a tornado [EXPERIMENTAL]", desc("start_tornado"), on_start_tornado)
+page:add_action("end_storm", "Call off the storm", desc("end_storm"), on_end_storm)
 -- Photo tools: storms that stay put for screenshots.
-page:add_action("photo_storm", "Photo: still hurricane", "A Category 4 forms about 800 m away and doesn't move or die out. If a storm is running, freezes it instead.", on_photo_storm)
-page:add_action("photo_tornado", "Photo: still tornado [EXPERIMENTAL]", "A tornado touches down about 400 m away and stays put. If a storm is running, freezes it instead.", on_photo_tornado)
-page:add_toggle("freeze", "Freeze the storm in place", "Stops the current storm moving and ageing; turn off to let it go.", false, on_freeze)
-page:add_action("stream", "Go live on Snapmatic", "Viewers and tips while you film the storm with the phone camera.", on_stream)
-page:add_action("call_vehicle", "Call chase vehicle", "A driver brings your selected chase vehicle to you (F8).", on_vehicle)
-page:add_action("open_hq", "Open Chaser HQ", "Opens (or closes) the Chaser HQ screen: LIVE, FOOTAGE, GARAGE, SETTINGS (F6).", on_hq)
-page:add_toggle("gear", "Chaser gear", "Storm-chasing outfit (windbreaker, cap, cargos, boots). Needs storm_gear.luau.", false, on_gear)
-page:add_toggle("pose", "Filming pose for photo mode", "Holds the phone up as if filming, without the phone camera, so photo mode opens. Move to stop. Needs storm_pose.luau.", false, on_pose)
-page:add_action("pose_style", "Pose style: Arm out", "Click to change: arm out, held up high, snap photo, kneeling.", on_pose_style)
+page:add_action("photo_storm", "Photo: still hurricane", desc("photo_storm"), on_photo_storm)
+page:add_action("photo_tornado", "Photo: still tornado [EXPERIMENTAL]", desc("photo_tornado"), on_photo_tornado)
+page:add_toggle("freeze", "Freeze the storm in place", desc("freeze"), false, on_freeze)
+page:add_action("stream", "Go live on Snapmatic", desc("stream"), on_stream)
+page:add_action("call_vehicle", "Call chase vehicle", desc("call_vehicle"), on_vehicle)
+page:add_action("open_hq", "Open Chaser HQ", desc("open_hq"), on_hq)
+page:add_toggle("gear", "Chaser gear", desc("gear"), false, on_gear)
+page:add_toggle("pose", "Filming pose for photo mode", desc("pose"), false, on_pose)
+page:add_action("pose_style", "Pose style: Arm out", desc("pose_style"), on_pose_style)
 -- Settings
-page:add_toggle("auto", "Storms form on their own", "Off: storms only start when you start one.", true, on_auto)
-page:add_action("gap", "Time between storms: 15 min", "Click to change: 5, 15, 30 or 45 minutes, or 1, 2, 5 or 10 hours.", on_gap)
-page:add_action("tornado", "Tornadoes: sometimes", "Click to change. Off / sometimes (~1 in 9) / often (~1 in 3) / only.", on_tornado)
-page:add_toggle("hud", "Snapmatic LIVE overlay", "The stream card: viewers, tips, zone and chat.", true, on_hud)
-page:add_toggle("hud_right", "Overlay on the right side", "Moves the stream card to the right of the screen.", false, on_hud_right)
-page:add_toggle("twitch", "Twitch chat", "Shows your real Twitch chat in the Snapmatic chat (storm_twitch plugin).", true, on_twitch)
-page:add_action("filter", "Twitch chat filter: strict", "Click to change. Strict: swearing starred, slurs hidden. Slurs only. Off.", on_filter)
-page:add_toggle("sirens", "Storm sirens", "Siren towers wail around storms and tornadoes.", true, on_sirens)
+page:add_action("lang", "Language: English", desc("lang"), on_lang)
+page:add_toggle("auto", "Storms form on their own", desc("auto"), true, on_auto)
+page:add_action("gap", "Time between storms: 15 min", desc("gap"), on_gap)
+page:add_action("tornado", "Tornadoes: sometimes", desc("tornado"), on_tornado)
+page:add_toggle("hud", "Snapmatic LIVE overlay", desc("hud"), true, on_hud)
+page:add_toggle("hud_right", "Overlay on the right side", desc("hud_right"), false, on_hud_right)
+page:add_toggle("twitch", "Twitch chat", desc("twitch"), true, on_twitch)
+page:add_action("filter", "Twitch chat filter: strict", desc("filter"), on_filter)
+page:add_toggle("sirens", "Storm sirens", desc("sirens"), true, on_sirens)
+
+-- After a language change: every description again (labels follow in refresh()).
+-- menu_bridge has no setter for descriptions, so its item records are updated directly.
+local function relabel_descriptions()
+    local p: any = page
+    p.description = MenuBridge.sanitize_text(Lang.t(PAGE_DESC), 240)
+    for id in pairs(DESC) do
+        local item = p._items_by_id[id]
+        if item ~= nil then
+            item.description = MenuBridge.sanitize_text(desc(id), 240)
+        end
+    end
+    (bridge :: any)._dirty = true
+end
 
 local function refresh()
+    local t = Lang.t
+    if st.lang_rev ~= Lang.rev then
+        st.lang_rev = Lang.rev
+        relabel_descriptions()
+    end
     if st.seen then
-        local info = "Career: " .. money(st.earned) .. " earned, " .. tostring(st.storms) .. " storms"
+        local info = t("Career: %s earned, %s storms", money(st.earned), tostring(st.storms))
         if st.storm_on and st.title ~= "" then
-            info ..= "  |  " .. st.title .. string.format(" %.1f km", st.dist / 1000)
+            info ..= "  |  " .. Lang.title(st.title) .. string.format(" %.1f km", st.dist / 1000)
         else
-            info ..= "  |  no storm"
+            info ..= "  |  " .. t("no storm")
         end
         page:set_label("info", info)
     else
-        page:set_label("info", "Career: waiting for storm_chaser.luau")
+        page:set_label("info", t("Career: waiting for storm_chaser.luau"))
     end
-    page:set_label("start_storm", if st.storm_on then "Start a storm (one is already active)" else "Start a storm")
-    page:set_label("start_tornado", if st.storm_on then "Start a tornado [EXPERIMENTAL] (storm active)" else "Start a tornado [EXPERIMENTAL]")
-    page:set_label("end_storm", if st.storm_on then "Call off the storm" else "Call off the storm (no storm)")
+    page:set_label("start_storm", t(if st.storm_on then "Start a storm (one is already active)" else "Start a storm"))
+    page:set_label("start_tornado", t(if st.storm_on then "Start a tornado [EXPERIMENTAL] (storm active)" else "Start a tornado [EXPERIMENTAL]"))
+    page:set_label("end_storm", t(if st.storm_on then "Call off the storm" else "Call off the storm (no storm)"))
+    page:set_label("photo_storm", t("Photo: still hurricane"))
+    page:set_label("photo_tornado", t("Photo: still tornado [EXPERIMENTAL]"))
     page:set_toggle("freeze", st.frozen)
-    page:set_label("freeze", if st.storm_on then "Freeze the storm in place" else "Freeze the storm in place (no storm)")
-    page:set_label("stream", if st.live then "End stream" else "Go live on Snapmatic")
-    page:set_label("gear", if not st.gear_seen then "Chaser gear (needs storm_gear.luau)" elseif st.gear_busy then "Chaser gear (changing...)" else "Chaser gear")
+    page:set_label("freeze", t(if st.storm_on then "Freeze the storm in place" else "Freeze the storm in place (no storm)"))
+    page:set_label("stream", t(if st.live then "End stream" else "Go live on Snapmatic"))
+    page:set_label("call_vehicle", t("Call chase vehicle"))
+    page:set_label("open_hq", t("Open Chaser HQ"))
+    page:set_label("gear", t(if not st.gear_seen then "Chaser gear (needs storm_gear.luau)" elseif st.gear_busy then "Chaser gear (changing...)" else "Chaser gear"))
     page:set_toggle("gear", st.gear_on)
-    page:set_label("pose", if st.pose_seen then "Filming pose for photo mode" else "Filming pose (needs storm_pose.luau)")
-    page:set_label("pose_style", "Pose style: " .. st.pose_style)
+    page:set_label("pose", t(if st.pose_seen then "Filming pose for photo mode" else "Filming pose (needs storm_pose.luau)"))
+    page:set_label("pose_style", t("Pose style: %s", t(st.pose_style)))
     page:set_toggle("pose", st.pose_on)
+    page:set_label("lang", t("Language: %s", Lang.name()))
+    page:set_label("auto", t("Storms form on their own"))
     page:set_toggle("auto", st.auto)
+    page:set_label("hud", t("Snapmatic LIVE overlay"))
     page:set_toggle("hud", st.hud)
+    page:set_label("hud_right", t("Overlay on the right side"))
     page:set_toggle("hud_right", st.hud_right)
+    page:set_label("twitch", t("Twitch chat"))
     page:set_toggle("twitch", st.twitch)
+    page:set_label("sirens", t("Storm sirens"))
     page:set_toggle("sirens", st.sirens)
-    page:set_label("gap", "Time between storms: " .. lower_name(st.gap_name))
-    page:set_label("tornado", "Tornadoes: " .. lower_name(st.tornado_name))
-    page:set_label("filter", "Twitch chat filter: " .. (FILTER_NAMES[st.filter] or "strict"))
+    page:set_label("gap", t("Time between storms: %s", Lang.lower(t(st.gap_name))))
+    page:set_label("tornado", t("Tornadoes: %s", Lang.lower(t(st.tornado_name))))
+    page:set_label("filter", t("Twitch chat filter: %s", Lang.lower(t(FILTER_NAMES[st.filter] or "STRICT"))))
 end
 
 -- ---------------------------------------------------------------------------
@@ -277,6 +349,11 @@ local function ask_status()
     pcall(vise.events.emit, "storm_chaser:gear", { action = "status" })
     pcall(vise.events.emit, "storm_chaser:pose", { action = "status" })
 end
+
+-- A language picked elsewhere (Chaser HQ, the VISE window): relabel on the next tick.
+Lang.on_change(function(_code: string)
+    st.dirty = true
+end)
 
 refresh()
 bridge:sync(true)

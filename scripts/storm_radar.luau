@@ -23,6 +23,8 @@ local N = vise.native.call
 local Perf = require("storm_perf") -- frame-time logging (off unless switched on there)
 local prof = Perf.new(TAG)
 local A = "storm_chaser_assets/"
+local Lang = require("storm_lang") -- the mod's language setting (Chaser HQ > SETTINGS)
+Lang.init()
 
 local CANVAS_W, CANVAS_H = 128, 128
 local MAP_CX, MAP_CY, MAP_R = 64, 64, 62 -- radar circle inside the canvas
@@ -336,6 +338,7 @@ local function load_fonts(scale: number)
 end
 
 local function T(x: number, y: number, text: string, font: string, r: number, g: number, b: number, a: number?)
+    text = Lang.fold(text) -- the Barlow fonts are loaded with Latin-1 only
     local id = fonts[font]
     if id ~= nil then
         pcall(vise.ui.draw_text, x, y, text, r, g, b, a or 1, id)
@@ -345,7 +348,7 @@ local function T(x: number, y: number, text: string, font: string, r: number, g:
 end
 
 local function W(text: string, font: string): number
-    local ok, w = pcall(vise.ui.measure_text, text, fonts[font])
+    local ok, w = pcall(vise.ui.measure_text, Lang.fold(text), fonts[font])
     if ok and type(w) == "number" and w > 0 then
         return w
     end
@@ -355,7 +358,7 @@ end
 local function bearing(dx: number, dy: number): string
     local deg = math.deg(math.atan2(dx, dy)) % 360
     local names = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" }
-    return names[math.floor((deg + 22.5) / 45) % 8 + 1]
+    return Lang.t(names[math.floor((deg + 22.5) / 45) % 8 + 1])
 end
 
 local function zone_colour(z: string): (number, number, number)
@@ -571,28 +574,33 @@ vise.ui.on_hud(function()
     monitor(710, 150, 970, 460)
 
     -- Centre: radar --------------------------------------------------------------
-    local title = if storm.active then string.upper(storm.title ~= "" and storm.title or "STORM") else "NO ACTIVE STORMS"
+    local t = Lang.t
+    local title = if storm.active then Lang.upper(if storm.title ~= "" then Lang.title(storm.title) else t("STORM")) else t("NO ACTIVE STORMS")
     if storm.active and storm.category ~= "" and storm.category ~= "TS" then
-        title ..= if string.sub(storm.category, 1, 2) == "EF" then "  " .. storm.category else "  CAT " .. storm.category
+        title ..= if string.sub(storm.category, 1, 2) == "EF" then "  " .. storm.category else "  " .. t("CAT %s", storm.category)
     end
-    text(314, 18, "DOPPLER  -  " .. title, "head", MINT[1], MINT[2], MINT[3])
+    text(314, 18, t("DOPPLER") .. "  -  " .. title, "head", MINT[1], MINT[2], MINT[3])
     canvas:draw(X(325), Y(52), 330 * sc, 330 * sc)
-    text(632, 56, "N", "tag", MINT[1], MINT[2], MINT[3], 0.9)
+    text(632, 56, t("N"), "tag", MINT[1], MINT[2], MINT[3], 0.9)
     text(330, 356, string.format("%.1f km", player.range / 1000), "tag", 0.55, 0.8, 0.7, 0.9)
     if storm.active then
         local d = storm.dist
         local dist_text = if d >= 1000 then string.format("%.1f KM", d / 1000) else string.format("%d M", math.floor(d))
         text(314, 390, dist_text, "big", 1, 1, 1)
-        text(314 + tw(dist_text, "big") + 12, 398, bearing(storm.x - player.x, storm.y - player.y), "num", 1, 1, 1)
-        local zname = if storm.zone ~= "" and storm.zone ~= "CLEAR" then storm.zone else "APPROACHING"
+        local brg = bearing(storm.x - player.x, storm.y - player.y)
+        text(314 + tw(dist_text, "big") + 12, 398, brg, "num", 1, 1, 1)
+        local zname = t(if storm.zone ~= "" and storm.zone ~= "CLEAR" then storm.zone else "APPROACHING")
         local zr, zg, zb = zone_colour(storm.zone)
-        text(666 - tw(zname, "num"), 398, zname, "num", zr, zg, zb)
+        -- A long (translated) zone name drops to the smaller font rather than overlap.
+        local room = 666 - (314 + tw(dist_text, "big") + 12 + tw(brg, "num") + 14)
+        local zf = if tw(zname, "num") > room then "tag" else "num"
+        text(666 - tw(zname, zf), if zf == "num" then 398 else 403, zname, zf, zr, zg, zb)
     else
-        text(314, 398, "Skies are clear for now", "body", DIM[1], DIM[2], DIM[3])
+        text(314, 398, t("Skies are clear for now"), "body", DIM[1], DIM[2], DIM[3])
     end
 
     -- Left: wind and pressure --------------------------------------------------------
-    text(34, 168, "WIND", "tag", DIM[1], DIM[2], DIM[3])
+    text(34, 168, t("WIND"), "tag", DIM[1], DIM[2], DIM[3])
     local cx, cy, r = 140, 300, 86
     local wind = if storm.active then storm.wind else 2
     local frac = clamp(wind / 45, 0, 1)
@@ -616,12 +624,12 @@ vise.ui.on_hud(function()
         local close = clamp(1 - storm.dist / edge, 0, 1)
         hpa = math.floor(1012 - (1012 - central) * close ^ 1.5 + 0.5)
     end
-    text(32, 384, "PRESSURE " .. hpa .. " hPa", "tag", 1, 1, 1)
-    local tr = if not storm.active then "steady" elseif trend < 0 then "falling" elseif trend > 0 then "rising" else "steady"
+    text(32, 384, t("PRESSURE %s hPa", tostring(hpa)), "tag", 1, 1, 1)
+    local tr = t(if not storm.active then "steady" elseif trend < 0 then "falling" elseif trend > 0 then "rising" else "steady")
     text(32, 412, tr, "body", if trend < 0 and storm.active then 1 else DIM[1], if trend < 0 and storm.active then 0.67 else DIM[2], if trend < 0 and storm.active then 0.27 else DIM[3])
 
     -- Right: storm track, footage and viewers -------------------------------------------
-    text(734, 168, "STORM TRACK", "tag", DIM[1], DIM[2], DIM[3])
+    text(734, 168, t("STORM TRACK"), "tag", DIM[1], DIM[2], DIM[3])
     local ax0, ay0, ax1, ay1 = 740, 200, 940, 350
     if storm.active and #track_pts >= 1 then
         local minx, maxx, miny, maxy = player.x, player.x, player.y, player.y
@@ -651,33 +659,35 @@ vise.ui.on_hud(function()
         box(lx - 7, ly - 7, 14, 14, 1, 0.35, 0.59, 1, 7)                        -- storm now
         box(px(player.x) - 6, py(player.y) - 6, 12, 12, 1, 1, 1, 1, 6)           -- you
     else
-        text(740, 260, "No storm to track", "body", DIM[1], DIM[2], DIM[3])
+        text(740, 260, t("No storm to track"), "body", DIM[1], DIM[2], DIM[3])
     end
-    text(734, 368, "FOOTAGE  " .. string.format("$%d", math.floor(storm.footage)), "num", 1, 0.82, 0.35)
+    text(734, 368, t("FOOTAGE") .. "  " .. string.format("$%d", math.floor(storm.footage)), "num", 1, 0.82, 0.35)
     if storm.live then
         box(736, 412, 10, 10, 1, 0.35, 0.59, 0.6 + 0.4 * math.abs(math.sin(sweep_t * 3)), 5)
         local v = storm.viewers
         local vt = if v >= 1000 then string.format("%.1fK", v / 1000) else tostring(math.floor(v))
-        text(752, 404, "LIVE  " .. vt, "tag", 1, 0.35, 0.59)
+        text(752, 404, t("LIVE") .. "  " .. vt, "tag", 1, 0.35, 0.59)
     else
-        text(736, 404, "OFFLINE", "tag", DIM[1], DIM[2], DIM[3])
+        text(736, 404, t("OFFLINE"), "tag", DIM[1], DIM[2], DIM[3])
     end
 end)
 
 vise.ui.on_menu(function()
-    vise.ui.window("Chase Radar", function()
-        vise.ui.text("The storm station in your chase vehicle (F8).")
-        local on, ch = vise.ui.checkbox("Show it while driving the chase vehicle", enabled)
+    local t = Lang.t
+    -- "###" keeps the window's ImGui id (and place) the same in every language.
+    vise.ui.window(t("Chase Radar") .. "###storm_radar", function()
+        vise.ui.text(t("The storm station in your chase vehicle (F8)."))
+        local on, ch = vise.ui.checkbox(t("Show it while driving the chase vehicle"), enabled)
         if ch then
             enabled = on
             save_settings()
         end
-        local sz, ch2 = vise.ui.slider_float("Size", size, 0.2, 0.55)
+        local sz, ch2 = vise.ui.slider_float(t("Size"), size, 0.2, 0.55)
         if ch2 then
             size = sz
             save_settings()
         end
-        vise.ui.text("F7 hides / shows it while driving.")
+        vise.ui.text(t("F7 hides / shows it while driving."))
     end, { x = 780, y = 360, w = 380, auto_resize = true })
 end)
 

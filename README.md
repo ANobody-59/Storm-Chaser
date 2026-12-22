@@ -27,8 +27,8 @@ footage for real in-game cash.
 - **Get paid:** footage sells for real game cash. Keep clips in your footage
   library and sell them later, but they lose value over time.
 - **Chaser HQ:** go live, sell footage, buy and pick chase vehicles, and change
-  settings (including how often storms form and how often they're tornadoes),
-  on foot or while driving.
+  settings (including how often storms form, how often they're tornadoes and
+  the language), on foot or while driving.
 - **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
   (black or olive). A driver brings yours from down the road.
 - **Chaser gear:** one button in Chaser HQ's LIVE tab puts on a storm-chasing outfit
@@ -40,6 +40,11 @@ footage for real in-game cash.
   VISE Menu page; walk off to stop.
 - **VISE Menu page:** F4 › Extensions & Custom Menus › Storm Chaser has the
   storm, stream, vehicle, gear and pose buttons and all the settings.
+- **Languages:** English, Español, Português (BR), Français, Deutsch, Italiano,
+  Polski and Türkçe. Pick one in Chaser HQ › SETTINGS › Language or on the VISE
+  Menu page; it changes Chaser HQ, the LIVE overlay, alerts, the van radar and
+  the VISE Menu page at once. In the HUD and Chaser HQ, Polish and Turkish
+  letters outside Latin-1 (ą, ł, ğ, ş...) show without their accents for now.
 - **Van radar station:** three monitors with live radar, wind, pressure and
   the storm's track.
 - **The storm fights back:** wind that slows you and shoves your car, gusts that

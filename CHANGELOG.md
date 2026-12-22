@@ -30,6 +30,8 @@ First public release.
 - Filming pose for photo-mode screenshots, with four pose styles (VISE Menu page).
 - Photo tools (VISE Menu page): a still hurricane or tornado that forms close by
   and stays put, and a "freeze the storm in place" switch.
+- Language setting (Chaser HQ › SETTINGS, VISE Menu page): English, Spanish,
+  Brazilian Portuguese, French, German, Italian, Polish and Turkish.
 
 ### Known issues
 

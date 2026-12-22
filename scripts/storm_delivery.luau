@@ -26,6 +26,8 @@
 -- so a crash can be located in vise.log.
 
 local GameUI = require("game_ui")
+local Lang = require("storm_lang") -- the mod's language setting: the map marker's name
+Lang.init()
 
 local TAG = "storm_delivery: "
 local N = vise.native.call
@@ -844,7 +846,7 @@ function PH.find(j: any, dt: number, me: string, px: number, py: number, pz: num
         local okb, id, berr = false, nil :: any, "vehicle position unknown" :: any
         if bx ~= nil then
             okb, id, berr = pcall(GameUI.blip, { coords = { bx, by, bz }, style = CONFIG.blip_style,
-                sprite = CONFIG.blip_sprite, text = CONFIG.blip_text })
+                sprite = CONFIG.blip_sprite, text = Lang.t(CONFIG.blip_text) })
         end
         if okb and type(id) == "number" then
             j.blip, j.blip_t = id, 0
