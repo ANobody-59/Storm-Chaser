@@ -247,8 +247,15 @@ local function axes(h: number): (number, number, number, number)
     return -math.sin(h), math.cos(h), math.cos(h), math.sin(h)
 end
 
+-- owned: storm_chaser's CONFIG.truck_owned_flag, sent with each order (false =
+-- don't mark the vehicle as yours, so the game puts no vehicle icon/card on it).
+local legal = { owned = false }
 local function make_legal(v: string)
-    pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, true)
+    if legal.owned then
+        pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, true)
+    else
+        pcall(N, "VEHICLE::SET_VEHICLE_INFLUENCES_WANTED_LEVEL", "h,b->", v, false)
+    end
     pcall(N, "VEHICLE::SET_VEHICLE_IS_STOLEN", "h,b->", v, false)
     pcall(N, "VEHICLE::SET_VEHICLE_IS_WANTED", "h,b->", v, false)
     pcall(N, "VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED", "h,b->", v, false)
@@ -1269,6 +1276,7 @@ vise.events.on("storm_chaser:deliver", function(payload: any)
     end
     pending = payload
     pending_cancel = false
+    legal.owned = payload.owned == true
 end)
 
 vise.events.on("storm_chaser:deliver_cancel", function(_payload: any)

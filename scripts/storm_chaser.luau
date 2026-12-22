@@ -60,8 +60,18 @@ local CONFIG = {
     -- The game also puts its own vehicle marker (the sell value / registration card)
     -- on the chase vehicle, so the map showed two cars. On: the mod looks up the blip
     -- the game attached to the chase vehicle (only that vehicle) and removes it,
-    -- re-checking every few seconds. Off: leave the game's marker alone.
-    hide_game_truck_blip = true,
+    -- re-checking every few seconds. Off: leave the game's marker alone. Off by
+    -- default: in game the lookup found no blip on the vehicle (the game's icon comes
+    -- from the vehicle being marked as yours, see truck_owned_flag).
+    hide_game_truck_blip = false,
+    -- false (default): the chase vehicle is NOT marked as owned by you, so the game
+    -- doesn't treat it as one of your vehicles (its own map icon + sell value /
+    -- registration card next to our "Chase vehicle" marker). Bystanders are kept from
+    -- reporting it as stolen another way: stolen/wanted/hotwire flags cleared, it
+    -- doesn't influence your wanted level, doors unlocked, alarm off. A vehicle that was
+    -- marked as owned earlier (before a reload) has the mark cleared once.
+    -- true: the old behaviour (marked as owned, plus stolen/wanted/hotwire cleared).
+    truck_owned_flag = false,
 }
 
 -- Chase vehicles you can pick in the Storm Chaser menu (64-bit model hashes from
@@ -896,7 +906,7 @@ local hq_showing = false -- Chaser HQ open (told to the radar so it hides)
 -- vehicle: BLIP_ADD_FOR_ENTITY makes no blip on 1.0.2.1 (storm_delivery's log), so
 -- it follows the vehicle the way VISE's compat mapMarkerAddForEntity does.
 local pv = { id = nil :: number?, veh = nil :: string?, t = 0.0, check = 0.0, x = 0.0, y = 0.0, z = 0.0,
-    gt = 0.0, gtries = 0, goff = false, gseen = false }
+    gt = 0.0, gtries = 0, goff = false, gseen = false, unowned = nil :: string? }
 local in_truck = false
 type Order = { phase: string, waited: number, x: number, y: number, z: number, h: number, pre: string?, pre_done: boolean?, name: string, idx: number }
 local order: Order? = nil
@@ -1055,12 +1065,37 @@ local function release_model()
     pcall(N, "STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED", "u64->", truck_model)
 end
 
--- Mark the chase vehicle as yours so bystanders don't report it as stolen.
+-- Keeps bystanders from reporting the chase vehicle as stolen (repeated every 3 s
+-- while you drive it). All natives h,b-> unless noted (VISE docs/re-shards
+-- sweep-veh-obj-systems / vehicles-customization 1.0.2.1; DOORS_LOCKED h,i32-> in
+-- docs/natives-verified-1.0.2.1.md). CONFIG.truck_owned_flag: see CONFIG.
 local function make_legal(v: string)
-    pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, true)
+    if CONFIG.truck_owned_flag then
+        -- Old behaviour: mark the chase vehicle as yours.
+        pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, true)
+        pcall(N, "VEHICLE::SET_VEHICLE_IS_STOLEN", "h,b->", v, false)
+        pcall(N, "VEHICLE::SET_VEHICLE_IS_WANTED", "h,b->", v, false)
+        pcall(N, "VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED", "h,b->", v, false)
+        warn_once("truck_legal", "truck: marked as owned (CONFIG.truck_owned_flag = true); anti-stolen: stolen/wanted/hotwire cleared")
+        return
+    end
+    if pv.unowned ~= v then
+        -- Once per vehicle: clear an owned mark set earlier (re-adopt after a reload,
+        -- or a delivery made by an older storm_delivery), unlock, alarm off.
+        pv.unowned = v
+        local okc = pcall(N, "VEHICLE::SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER", "h,b->", v, false)
+        pcall(N, "VEHICLE::SET_VEHICLE_DOORS_LOCKED", "h,i32->", v, 1)
+        pcall(N, "VEHICLE::SET_VEHICLE_ALARM", "h,b->", v, false)
+        if not okc then
+            warn_once("truck_unown_err", "truck: clearing the owned mark failed")
+        end
+    end
     pcall(N, "VEHICLE::SET_VEHICLE_IS_STOLEN", "h,b->", v, false)
     pcall(N, "VEHICLE::SET_VEHICLE_IS_WANTED", "h,b->", v, false)
     pcall(N, "VEHICLE::SET_VEHICLE_NEEDS_TO_BE_HOTWIRED", "h,b->", v, false)
+    pcall(N, "VEHICLE::SET_VEHICLE_INFLUENCES_WANTED_LEVEL", "h,b->", v, false)
+    warn_once("truck_legal", "truck: not marked as owned (owned mark cleared); anti-stolen: stolen/wanted/hotwire cleared, "
+        .. "doesn't influence wanted level, doors unlocked, alarm off")
 end
 
 local function harden(veh: string)
@@ -1139,7 +1174,8 @@ local function call_truck(ped: string, px: number, py: number, pz: number)
     if not deliv.busy and not deliv.failed_once then
         deliv.busy, deliv.t, deliv.idx, deliv.name = true, 0, vehicle_pick, VEHICLES[vehicle_pick].name
         deliv.heard, deliv.arrived, deliv.adopt_t = false, nil, 0
-        vise.events.emit("storm_chaser:deliver", { model = truck_model, name = VEHICLES[vehicle_pick].name, idx = vehicle_pick })
+        vise.events.emit("storm_chaser:deliver", { model = truck_model, name = VEHICLES[vehicle_pick].name, idx = vehicle_pick,
+            owned = CONFIG.truck_owned_flag })
         hint("CHASE VEHICLE", "Ordered - a driver is bringing your " .. VEHICLES[vehicle_pick].name, 4)
         return
     elseif deliv.busy then
