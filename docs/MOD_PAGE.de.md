@@ -53,6 +53,6 @@ Jage Hurrikane und experimentelle Tornados quer durch Leonida, filme sie mit dem
 
 **Bugs und Ideen:** https://github.com/ANobody-59/Storm-Chaser/issues (bei Bugs bitte die `vise.log` aus deinem VISE-Ordner anhängen)
 
-**Credits:** A Nobody (Ersteller). Code von Claude (Anthropic) und seinen Subagenten. Barlow-Schriften von The Barlow Project Authors (SIL Open Font License). Basiert auf VISE.
+**Credits:** A Nobody (Idee, Regie und Tests). Code von Claude (Anthropic) und seinen Subagenten. Barlow-Schriften von The Barlow Project Authors (SIL Open Font License). Basiert auf VISE.
 
 Storm Chaser ist eine Fan-Mod; sie steht in keiner Verbindung zu Rockstar Games oder Take-Two Interactive und wird von ihnen weder unterstützt noch gebilligt.

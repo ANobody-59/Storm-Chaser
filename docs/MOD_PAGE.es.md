@@ -53,6 +53,6 @@ Persigue huracanes y tornados experimentales por todo Leonida, grábalos con tu 
 
 **Bugs e ideas:** https://github.com/ANobody-59/Storm-Chaser/issues (si es un bug, adjunta el `vise.log` de tu carpeta de VISE)
 
-**Créditos:** A Nobody (creador). Código de Claude (Anthropic) y sus subagentes. Fuentes Barlow de The Barlow Project Authors (SIL Open Font License). Hecho sobre VISE.
+**Créditos:** A Nobody (idea, dirección y pruebas). Código de Claude (Anthropic) y sus subagentes. Fuentes Barlow de The Barlow Project Authors (SIL Open Font License). Hecho sobre VISE.
 
 Storm Chaser es un mod hecho por fans, sin afiliación con Rockstar Games ni Take-Two Interactive, ni respaldado por ellas.

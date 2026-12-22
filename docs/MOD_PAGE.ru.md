@@ -53,6 +53,6 @@ GitHub release notes for the version you're uploading.
 
 **Баги и идеи:** https://github.com/ANobody-59/Storm-Chaser/issues (к баг-репорту приложите `vise.log` из папки VISE)
 
-**Авторы:** A Nobody (создатель). Код — Claude (Anthropic) и его субагенты. Шрифты Barlow — The Barlow Project Authors (SIL Open Font License). Сделано на основе VISE.
+**Авторы:** A Nobody (идея, руководство и тесты). Код — Claude (Anthropic) и его субагенты. Шрифты Barlow — The Barlow Project Authors (SIL Open Font License). Сделано на основе VISE.
 
 Storm Chaser — фанатский мод, не связанный с Rockstar Games или Take-Two Interactive и не одобренный ими.
