@@ -68,9 +68,9 @@ footage for real in-game cash.
 1. Download the latest release and unzip it.
 2. Copy everything in its `scripts` folder into your VISE `scripts` folder.
    Keep the `lib` and `storm_chaser_assets` folders as they are.
-3. **Optional, for Twitch chat:** copy `plugins\storm_twitch.asi` and
-   `plugins\storm_twitch.ini` into your VISE `plugins` folder, then put your
-   channel name in the ini.
+3. **Optional, for Twitch chat (untested):** copy `storm_twitch.asi` and
+   `storm_twitch.ini` into your VISE `plugins` folder, then put your channel
+   name in the ini. See [docs/TWITCH.md](docs/TWITCH.md).
 4. Start the game.
 
 ## Controls

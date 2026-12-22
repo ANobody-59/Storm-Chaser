@@ -54,7 +54,7 @@ footage for real in-game cash.
 - Tornadoes are experimental: the funnel looks dark and still pulses a little
 - Twitch chat hasn't been tested with a live stream yet
 
-**Install:** copy the `scripts` folder into your VISE folder. For Twitch chat, also copy the two files in `plugins` into your VISE `plugins` folder and put your channel name in `storm_twitch.ini`.
+**Install:** copy the `scripts` folder into your VISE folder. For Twitch chat, also copy `storm_twitch.asi` and `storm_twitch.ini` into your VISE `plugins` folder and put your channel name in the ini.
 
 **Is it safe?**
 - The mod is plain-text Luau scripts plus images, sounds and fonts.
