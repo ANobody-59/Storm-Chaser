@@ -264,6 +264,24 @@ local function road_node(x: number, y: number, z: number): (number?, number, num
     return nil, 0, 0, 0
 end
 
+-- A spot a person can stand on near (x, y, z): pavement first, never indoors or in water
+-- (GET_SAFE_COORD_FOR_PED flags: 1 pavement only, 4 not interior, 8 not water). nil if none.
+local safe_out = buffer.create(16)
+local function safe_spot(x: number, y: number, z: number): (number?, number, number)
+    for _, fl in ipairs({ 1 + 4 + 8, 4 + 8 }) do
+        buffer.fill(safe_out, 0, 0)
+        local ok, found = pcall(N, "PATH::GET_SAFE_COORD_FOR_PED", "v3,b,buf,i32->b", x, y, z + 1.0, true, safe_out, fl)
+        if ok and found == true then
+            local sx, sy, sz = buffer.readf32(safe_out, 0), buffer.readf32(safe_out, 4), buffer.readf32(safe_out, 8)
+            if finite(sx) and finite(sy) and finite(sz) and not (sx == 0 and sy == 0)
+                and math.abs(sx - x) + math.abs(sy - y) < 120 and no_go(sx, sy) == nil then
+                return sx, sy, sz
+            end
+        end
+    end
+    return nil, 0, 0
+end
+
 local function model_loaded(m: string): boolean
     local ok, yes = call("STREAMING::HAS_MODEL_LOADED", "u64->b", m)
     return ok and yes == true
@@ -836,6 +854,18 @@ function PH.open(j: any, dt: number, me: string, px: number, py: number, pz: num
     if d > CONFIG.spawn_m then
         return
     end
+    if not j.refined then
+        -- close enough for the ground to be loaded: stand them on the pavement, not in a building
+        j.refined = true
+        local sx, sy, sz = safe_spot(j.x, j.y, j.z)
+        if sx ~= nil then
+            j.x, j.y, j.z = sx :: number, sy, sz
+            move_blip(j.blip, j.x, j.y, j.z)
+            vise.log(string.format(TAG .. "[%d] stranded spot moved to the pavement at %.0f, %.0f", j.id, j.x, j.y))
+        else
+            vise.log(string.format(TAG .. "[%d] no pavement spot found near %.0f, %.0f; using the road spot", j.id, j.x, j.y))
+        end
+    end
     if d > CONFIG.spawn_force_m and on_screen(j.x, j.y, j.z + 1) then
         return
     end
@@ -948,7 +978,9 @@ function PH.wait(j: any, dt: number, me: string, px: number, py: number, pz: num
         return
     end
     j.veh, j.seat = v, seat
-    call("TASK::TASK_ENTER_VEHICLE", "h,h,i32,i32,f32,i32->", j.ped, v, 12000, seat, 2.0, 0)
+    -- Walk up to the vehicle, then get seated directly (PH.board): asking the game to enter a
+    -- seat let them pull the driver out when they reached the driver's door first.
+    call("TASK::TASK_GO_TO_ENTITY", "h,h,i32,f32,f32,f32,i32->", j.ped, v, -1, 2.5, 2.0, 0.0, 0)
     set_phase(j, "board", "seat " .. seat)
 end
 
@@ -971,6 +1003,18 @@ function PH.board(j: any, dt: number, me: string, px: number, py: number, pz: nu
     end
     local x, y = pos_of(j.ped)
     local far = x == nil or not exists(j.veh) or flat(x :: number, y, px, py) > 30 or vehicle_of(me) ~= j.veh
+    if not far and x ~= nil then
+        -- at the vehicle and it's stopped: straight into the free seat (never the driver's)
+        local vx, vy = pos_of(j.veh)
+        if vx ~= nil and flat(x :: number, y, vx :: number, vy) < 3.5 and speed_of(j.veh) < 1.0 and (j.seated_try or 0) < vise.time.clock() then
+            j.seated_try = vise.time.clock() + 1.0
+            local okf, free = call("VEHICLE::IS_VEHICLE_SEAT_FREE", "h,i32->b", j.veh, j.seat)
+            if okf and free == true and j.seat >= 0 then
+                call("PED::SET_PED_INTO_VEHICLE", "h,h,i32->", j.ped, j.veh, j.seat)
+            end
+            return
+        end
+    end
     if far then
         call("TASK::TASK_STAND_STILL", "h,i32->", j.ped, -1)
         set_phase(j, "wait", "you drove off")
