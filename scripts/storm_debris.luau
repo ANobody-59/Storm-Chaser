@@ -558,8 +558,10 @@ local funnel = {
     on = false,
     -- s: per-emitter scale factor; due: earliest start time; p1-p3/w1-w3: phases and
     -- rates of a slow personal drift, so no two emitters move or puff in step.
+    -- ang: the emitter's own angle round the column, advanced by dt * its rate (so a
+    -- change of radius never makes it jump).
     fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number, miss: number?,
-        s: number, due: number, p1: number, p2: number, p3: number, w1: number, w2: number, w3: number } },
+        s: number, due: number, ang: number, p1: number, p2: number, p3: number, w1: number, w2: number, w3: number } },
     arms = 5, levels = 16, dust = 3, debris = 10, cloud = 10, frame = 0,
     smoke = vise.joaat("veh_engine_smoke_plane"),
     dirt = vise.joaat("veh_air_downwash_dirt"),
@@ -595,7 +597,7 @@ end
 function funnel.entry(arm: number, lv: number, kind: string)
     return {
         h = 0, arm = arm, lv = lv, kind = kind, j = rand(), k = rand(),
-        s = 0.85 + 0.3 * rand(), due = 0,
+        s = 0.85 + 0.3 * rand(), due = 0, ang = rand() * math.pi * 2,
         p1 = rand() * math.pi * 2, p2 = rand() * math.pi * 2, p3 = rand() * math.pi * 2,
         w1 = 0.35 + 0.5 * rand(), w2 = 0.35 + 0.5 * rand(), w3 = 0.5 + 0.7 * rand(),
     }
@@ -766,8 +768,12 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 -- each core puff circles at its own rate and phase (they all used to turn
                 -- together at one speed and sit at fixed heights, so they stacked into beads),
                 -- never slower than ~2 m/s so the emitter keeps trailing smoke steadily
-                local wob = math.max((rb + (rt - rb) * share ^ 2.2) * 0.25, 2)
-                local ca = funnel.t * (2.4 + 1.2 * e.j) + e.p1
+                -- Slow, like the middle of a real vortex: 3-5 m/s round a small circle.
+                -- (It used to turn at ~3 rad/s, 20+ m/s near the top, and fling its
+                -- smoke out of the middle toward the walls.)
+                local wob = math.max((rb + (rt - rb) * share ^ 2.2) * 0.2, 2)
+                e.ang += dt * (3 + 2 * e.j) / wob
+                local ca = e.ang
                 local band = (height + 6) / funnel.levels
                 x = cx + lean + math.cos(ca) * wob
                 y = cy + lean2 + math.sin(ca) * wob
@@ -780,26 +786,39 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + 1 + 8 * e.j + 3 * math.sin(funnel.t * 1.1 + e.arm)
                 scale = 6 + 4 * e.k
             elseif e.kind == "cloud" then
-                -- the wall cloud: a wide, slowly turning lowering the funnel hangs from
-                local a = funnel.t * 0.12 + e.arm * (math.pi * 2 / funnel.cloud)
-                local r = r0 * (1.6 + 1.8 * e.k)
+                -- the wall cloud: a wide, slowly turning lowering the funnel hangs from.
+                -- A filled disc round the funnel's top, not a ring: the old ring (1.6-3.4
+                -- eye radii out) had a hole over the funnel, and from close by its left and
+                -- right sides hung either side of the funnel top as two dark masses.
+                local r = r0 * (0.25 + 2.0 * math.sqrt(e.k))
+                e.ang += dt * math.max(0.12, 2 / r)
+                local a = e.ang + e.arm * (math.pi * 2 / funnel.cloud)
                 x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + height - 10 + 25 * e.j
                 scale = 18 + 8 * e.j
             else
                 local share = (e.lv - 1) / (funnel.levels - 1) -- 0 at the foot, 1 at the top
-                -- Fill the column's cross-section instead of lining its rim. With every
-                -- wall puff on the edge of a circle, the smoke seen side-on piles up at the
-                -- left and right edges with a thin gap between: up close, where the gap is
-                -- wide enough to see, the hollow cone read as two tornadoes side by side.
-                -- On each level the arms take one radius each from a uniform disc (sqrt
-                -- spacing: equal area per arm), rotated level by level, so side-on the
-                -- smoke is densest in the middle and the funnel stays one column.
+                -- Fill the column's cross-section, weighted to the middle. Two things kept
+                -- the funnel hollow, so up close (30-150 m, its top 60-90 m across) its
+                -- two sides read as two columns:
+                --  * radii: the arms sat on a uniform disc scaled out to 1.2x the funnel
+                --    radius, so most of the smoke was in the outer half;
+                --  * speed: every wall puff circled at 22-32 m/s whatever its radius, so
+                --    smoke from the inner orbits was flung outward to the walls too, and
+                --    each fast orbit, seen side-on, piles its smoke at its left and right
+                --    ends.
+                -- Now each level's arms take radii spread evenly from near the axis to
+                -- 0.9x the funnel radius (rotated level by level), and they turn like a
+                -- real vortex core: about the same angular rate at every radius, so inner
+                -- puffs move slowly (never under 2.5 m/s, to keep trailing smoke steadily)
+                -- and only the outermost ones move fast. Seen side-on the smoke is
+                -- densest down the middle and thins toward the edges.
                 local slot = (e.arm + e.lv * 2) % funnel.arms
-                local fill = math.sqrt((slot + 0.5 + 0.5 * (e.p3 / (math.pi * 2) - 0.5)) / funnel.arms)
-                local ring = (rb + (rt - rb) * share ^ 2.2) * 1.2 * fill
+                local fill = (slot + 0.5 + 0.5 * (e.p3 / (math.pi * 2) - 0.5)) / funnel.arms
+                local ring = (rb + (rt - rb) * share ^ 2.2) * 0.95 * fill
+                e.ang += dt * math.max(0.5 + 0.3 * e.j, 2.5 / math.max(ring, 1))
                 -- arms twist round the column level by level, with some randomness, so the
                 -- puffs overlap into a churning wall instead of neat rows
-                local a = funnel.t * (22 + 10 * e.j) / math.max(ring, 4) + e.arm * (math.pi * 2 / funnel.arms) + e.lv * 0.6 + e.j * 1.5
+                local a = e.ang + e.arm * (math.pi * 2 / funnel.arms) + e.lv * 0.6 + e.j * 1.5
                 -- the whole column leans and snakes in an S-curve
                 local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
                 local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
