@@ -50,6 +50,7 @@ local st = {
     pose_on = false,
     pose_style = "Arm out",
     frozen = false,
+    career = false,
     dirty = true, -- labels need refreshing from st
     asked = false, -- status requests sent (first tick)
     ask_again = 5.0, -- once more after this many seconds if a script hasn't answered
@@ -114,6 +115,10 @@ end
 local function on_pose_style()
     pcall(vise.events.emit, "storm_chaser:pose", { action = "next_style" })
 end
+local function on_career(on: boolean)
+    send("toggle_career")
+    st.career = on
+end
 local function on_auto(on: boolean)
     send("toggle_auto")
     st.auto = on
@@ -169,6 +174,7 @@ local DESC: { [string]: string } = {
     pose = "Holds the phone up as if filming, without the phone camera, so photo mode opens. Move to stop. Needs storm_pose.luau.",
     pose_style = "Click to change: arm out, held up high, snap photo, kneeling.",
     lang = "Menus, Chaser HQ, the LIVE overlay and the van radar.",
+    career = "Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns.",
     auto = "Off: storms only start when you start one.",
     gap = "Click to change: 5, 15, 30 or 45 minutes, or 1, 2, 5 or 10 hours.",
     tornado = "Click to change. Off / sometimes (~1 in 9) / often (~1 in 3) / only.",
@@ -206,6 +212,7 @@ page:add_toggle("pose", "Filming pose for photo mode", desc("pose"), false, on_p
 page:add_action("pose_style", "Pose style: Arm out", desc("pose_style"), on_pose_style)
 -- Settings
 page:add_action("lang", "Language: English", desc("lang"), on_lang)
+page:add_toggle("career", "Career mode", desc("career"), false, on_career)
 page:add_toggle("auto", "Storms form on their own", desc("auto"), true, on_auto)
 page:add_action("gap", "Time between storms: 15 min", desc("gap"), on_gap)
 page:add_action("tornado", "Tornadoes: sometimes", desc("tornado"), on_tornado)
@@ -246,7 +253,9 @@ local function refresh()
     else
         page:set_label("info", t("Career: waiting for storm_chaser.luau"))
     end
-    page:set_label("start_storm", t(if st.storm_on then "Start a storm (one is already active)" else "Start a storm"))
+    page:set_label("career", t("Career mode"))
+    page:set_toggle("career", st.career == true)
+    page:set_label("start_storm", t(if st.career == true then "Start a storm (off in career mode)" elseif st.storm_on then "Start a storm (one is already active)" else "Start a storm"))
     page:set_label("start_tornado", t(if st.storm_on then "Start a tornado [EXPERIMENTAL] (storm active)" else "Start a tornado [EXPERIMENTAL]"))
     page:set_label("end_storm", t(if st.storm_on then "Call off the storm" else "Call off the storm (no storm)"))
     page:set_label("photo_storm", t("Photo: still hurricane"))
@@ -317,6 +326,7 @@ vise.events.on("storm_chaser:state", function(p: any)
     st.tornado_name = str_or(p.tornado_name, st.tornado_name)
     st.filter = str_or(p.filter, st.filter)
     st.frozen = p.frozen == true
+    st.career = p.career == true
     st.earned = num_or(p.earned, st.earned)
     st.storms = num_or(p.storms_chased, st.storms)
     st.dirty = true

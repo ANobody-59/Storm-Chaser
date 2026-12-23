@@ -49,6 +49,7 @@ request. Their work was checked and installed by the main Claude session.
 | Spanish and Portuguese chat | Wrote the Spanish and Brazilian Portuguese viewer chat |
 | French and Italian chat | Wrote the French and Italian viewer chat |
 | German, Polish and Turkish chat | Wrote the German, Polish and Turkish viewer chat |
+| Weazel News contracts + chaser rank | Wrote `storm_contracts.luau`: Weazel News jobs, rank tiers and the phone's CONTRACTS page |
 
 ## Thanks
 
