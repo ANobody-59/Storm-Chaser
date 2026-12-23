@@ -172,6 +172,11 @@ vise.events.on("storm_chaser:state", function(p: any)
     storm.tornado = p.tornado == true
     storm.vx = tonumber(p.vx) or 0
     storm.vy = tonumber(p.vy) or 0
+    if p.frozen == true then
+        -- A frozen storm keeps its heading but doesn't move: dead-reckoning on it
+        -- would push the funnel ahead and snap it back at every message.
+        storm.vx, storm.vy = 0, 0
+    end
     heard_at = clock
 end)
 
@@ -782,7 +787,16 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 scale = 18 + 8 * e.j
             else
                 local share = (e.lv - 1) / (funnel.levels - 1) -- 0 at the foot, 1 at the top
-                local ring = (rb + (rt - rb) * share ^ 2.2) * (0.75 + 0.5 * e.k)
+                -- Fill the column's cross-section instead of lining its rim. With every
+                -- wall puff on the edge of a circle, the smoke seen side-on piles up at the
+                -- left and right edges with a thin gap between: up close, where the gap is
+                -- wide enough to see, the hollow cone read as two tornadoes side by side.
+                -- On each level the arms take one radius each from a uniform disc (sqrt
+                -- spacing: equal area per arm), rotated level by level, so side-on the
+                -- smoke is densest in the middle and the funnel stays one column.
+                local slot = (e.arm + e.lv * 2) % funnel.arms
+                local fill = math.sqrt((slot + 0.5 + 0.5 * (e.p3 / (math.pi * 2) - 0.5)) / funnel.arms)
+                local ring = (rb + (rt - rb) * share ^ 2.2) * 1.2 * fill
                 -- arms twist round the column level by level, with some randomness, so the
                 -- puffs overlap into a churning wall instead of neat rows
                 local a = funnel.t * (22 + 10 * e.j) / math.max(ring, 4) + e.arm * (math.pi * 2 / funnel.arms) + e.lv * 0.6 + e.j * 1.5
