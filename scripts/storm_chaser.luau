@@ -237,6 +237,10 @@ local storm_opts = {
     lang = require("storm_lang"),
     -- Viewer bonus from the chaser rank (storm_contracts.luau, "contract_bonus"): 0 .. 0.5.
     viewer_bonus = 0.0,
+    -- Career mode: contracts and the chaser rank count (storm_contracts.luau), and storms only
+    -- come on their own: no starting, photo-spawning, freezing or picking the next storm's type.
+    career = load("career_mode", false) :: boolean,
+    CAREER_BLOCK = { start_storm = true, start_tornado = true, photo_storm = true, photo_tornado = true, toggle_freeze = true },
 }
 storm_opts.lang.init({ owner = true })
 if storm_opts.GAPS[storm_opts.gap] == nil then
@@ -281,6 +285,7 @@ local function save()
     persist.put("auto_storms", auto_storms)
     persist.put("storm_gap", storm_opts.gap)
     persist.put("tornado_mode", storm_opts.tornado)
+    persist.put("career_mode", storm_opts.career)
     persist.put("show_hud", show_hud)
     persist.put("hud_right2", hud_right)
     persist.put("vehicle_pick2", vehicle_pick)
@@ -624,13 +629,31 @@ local function zone_for(d: number): Zone
 end
 
 local forced_cat: number? = nil -- menu can force a category for the next storm
+-- Career mode on or off (Chaser HQ > SETTINGS, the phone, the VISE Menu page).
+storm_opts.set_career = function(on: boolean)
+    storm_opts.career = on
+    if on then
+        storm_opts.frozen = false
+        storm_opts.photo = false
+        forced_cat = nil
+        hint(storm_opts.lang.t("CAREER MODE ON"), storm_opts.lang.t("Storms come on their own. Weazel News contracts count."), 6)
+    else
+        hint(storm_opts.lang.t("CAREER MODE OFF"), storm_opts.lang.t("Free play: start storms any time. Contracts are paused."), 6)
+    end
+    save()
+end
+storm_opts.career_says_no = function()
+    hint(storm_opts.lang.t("CAREER MODE"), storm_opts.lang.t("Storms come on their own. Turn career mode off to start one."), 5)
+end
 local name_i = 0
 
 local function roll_type(): StormType
     if forced_cat ~= nil then
         local t = STORM_TYPES[forced_cat :: number]
         forced_cat = nil
-        return t
+        if not storm_opts.career then -- career mode: the next storm's type isn't picked
+            return t
+        end
     end
     -- Tornado setting: OFF = never, SOMETIMES = normal odds, OFTEN = 3x, ONLY = tornadoes only.
     local mult = storm_opts.TORNADO[storm_opts.tornado].mult
@@ -1485,6 +1508,7 @@ local function broadcast(dt: number, active: boolean)
         gap_name = storm_opts.GAPS[storm_opts.gap].name,
         tornado_name = storm_opts.TORNADO[storm_opts.tornado].name,
         frozen = storm_opts.frozen,
+        career = storm_opts.career,
         filter = twitch_ui.filter,
         earned = earned,
         storms_chased = storms_chased,
@@ -2031,7 +2055,11 @@ end
 -- stay in the tick through the pending flags. State goes back in "storm_chaser:state".
 pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
     local cmd = if type(p) == "table" and type(p.cmd) == "string" then p.cmd else ""
-    if cmd == "start_storm" then
+    if storm_opts.career and storm_opts.CAREER_BLOCK[cmd] then
+        storm_opts.career_says_no()
+    elseif cmd == "toggle_career" then
+        storm_opts.set_career(not storm_opts.career)
+    elseif cmd == "start_storm" then
         pending_start = true
     elseif cmd == "start_tornado" then
         forced_cat = if rand() < 0.65 then #STORM_TYPES - 1 else #STORM_TYPES
@@ -2192,6 +2220,9 @@ local function hq_rows(): { HqRow }
             act = cycle_gap, detail = gap_detail })
         table.insert(rows, { text = t("Tornadoes"), sub = t("How often a storm is a tornado"),
             right = t(storm_opts.TORNADO[storm_opts.tornado].name), act = cycle_tornado, detail = tornado_detail })
+        toggle(t("Career mode"), t("Contracts and rank; storms come on their own"), storm_opts.career, function()
+            storm_opts.set_career(not storm_opts.career)
+        end, lines("On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."))
         toggle(t("Storms form on their own"), t("A new storm every few minutes"), auto_storms, function()
             auto_storms = not auto_storms
             save()
@@ -2832,7 +2863,11 @@ Perf.tick = function(dt: number)
     end
     if pending_start then
         pending_start = false
-        if not storm_on then
+        if storm_opts.career and not storm_on then
+            storm_opts.photo = false
+            forced_cat = nil
+            storm_opts.career_says_no()
+        elseif not storm_on then
             start_storm(px, py, pz)
             PL.mark(PR, "start_storm")
         end
@@ -2845,7 +2880,7 @@ Perf.tick = function(dt: number)
         PL.mark(PR, "stream")
         broadcast(dt, false)
         PL.mark(PR, "broadcast")
-        if auto_storms then
+        if auto_storms or storm_opts.career then -- career mode: storms always come on their own
             idle_timer += dt
             if idle_timer >= storm_opts.GAPS[storm_opts.gap].min * 60 then
                 start_storm(px, py, pz)
@@ -3431,6 +3466,9 @@ vise.ui.on_menu(function()
         if vise.ui.button(t("Tornadoes: %s", L.lower(t(storm_opts.TORNADO[storm_opts.tornado].name)))) then
             storm_opts.tornado = storm_opts.tornado % #storm_opts.TORNADO + 1
             save()
+        end
+        if toggle(t("Career mode"), storm_opts.career) then
+            storm_opts.set_career(not storm_opts.career)
         end
         if toggle(t("Storms form on their own"), auto_storms) then
             auto_storms = not auto_storms

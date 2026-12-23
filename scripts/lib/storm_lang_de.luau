@@ -361,6 +361,22 @@ local T: { [string]: string } = {
     ["Pick a Weazel News job below"] = "Wähle einen Weazel-News-Job",
     ["No jobs right now - new ones after the next storm"] = "Keine Jobs - neue nach dem nächsten Sturm",
     ["Abandon contract"] = "Auftrag abbrechen",
+    ["CAREER MODE"] = "KARRIEREMODUS",
+    ["CAREER MODE IS OFF"] = "KARRIEREMODUS IST AUS",
+    ["CAREER MODE OFF"] = "KARRIEREMODUS AUS",
+    ["CAREER MODE ON"] = "KARRIEREMODUS AN",
+    ["Career mode"] = "Karrieremodus",
+    ["Career mode is off"] = "Der Karrieremodus ist aus",
+    ["Contracts and rank; storms come on their own"] = "Aufträge und Rang; Stürme kommen von selbst",
+    ["Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns."] = "Aufträge und dein Jägerrang zählen. Stürme kommen von selbst: kein Starten, Einfrieren oder Foto-Spawnen.",
+    ["Contracts count in career mode only"] = "Aufträge zählen nur im Karrieremodus",
+    ["Free play: start storms any time. Contracts are paused."] = "Freies Spiel: Stürme jederzeit starten. Aufträge sind pausiert.",
+    ["On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."] = "An: Weazel-News-Aufträge und dein\nRang zählen. Stürme kommen von\nselbst: kein Starten, Einfrieren\noder Foto-Spawnen. Aus: freies Spiel.",
+    ["Storms come on their own. Turn career mode off to start one."] = "Stürme kommen von selbst. Schalte den Karrieremodus aus, um einen zu starten.",
+    ["Storms come on their own. Weazel News contracts count."] = "Stürme kommen von selbst. Weazel-News-Aufträge zählen.",
+    ["Turn it on in Chaser HQ > SETTINGS"] = "Schalte ihn in Chaser HQ > OPTIONEN ein",
+    ["Turn on career mode"] = "Karrieremodus einschalten",
+    ["Start a storm (off in career mode)"] = "Sturm starten (nicht im Karrieremodus)",
 }
 
 return T

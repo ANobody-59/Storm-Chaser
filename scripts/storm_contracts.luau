@@ -151,6 +151,10 @@ end
 -- ---- offers ----------------------------------------------------------------------------------
 local st: any = { active = false }
 local st_at = -100.0
+-- Career mode (storm_chaser.luau, Chaser HQ > SETTINGS): contracts only count while it's on.
+local function career_on(): boolean
+    return st.career == true
+end
 
 local function allowed(k: Kind): boolean
     local mode = tostring(st.tornado_name or "SOMETIMES")
@@ -267,12 +271,12 @@ local function broadcast()
         tier = n, rank = t(r.name), rep = S.rep, done = S.done, bonus = r.bonus,
         next_rep = if nxt ~= nil then nxt.rep else nil,
         next_rank = if nxt ~= nil then t(nxt.name) else nil,
-        offers = offers, active = active,
+        offers = offers, active = active, career = career_on(),
     })
     bc.next_at = clock() + 0.5
 end
 local function send_bonus()
-    pcall(vise.events.emit, "storm_chaser:cmd", { cmd = "contract_bonus", value = RANKS[tier()].bonus })
+    pcall(vise.events.emit, "storm_chaser:cmd", { cmd = "contract_bonus", value = if career_on() then RANKS[tier()].bonus else 0 })
     bc.bonus_at = clock() + 15 -- again now and then, in case storm_chaser.luau reloaded
 end
 
@@ -319,7 +323,7 @@ local function meets(c: Contract): boolean
     return false
 end
 
-local run = { was_active = false, hour = -1, hour_at = 0.0, pay_at = 0.0, note_t = 0.0 }
+local run = { was_active = false, hour = -1, hour_at = 0.0, pay_at = 0.0, note_t = 0.0, career = false }
 
 local function complete(c: Contract)
     local before = tier()
@@ -339,7 +343,7 @@ end
 
 local function step_active(dt: number)
     local c = S.active
-    if c == nil or st.active ~= true or clock() - st_at > 1.5 then
+    if c == nil or st.active ~= true or clock() - st_at > 1.5 or not career_on() then
         return
     end
     if c.kind == "viewers" then
@@ -395,7 +399,9 @@ local function tick(dt: number)
         local i = want.accept
         want.accept = 0
         local c = S.offers[i]
-        if S.active ~= nil and c ~= nil then
+        if not career_on() then
+            toast(t("CAREER MODE IS OFF"), t("Turn it on in Chaser HQ > SETTINGS"))
+        elseif S.active ~= nil and c ~= nil then
             toast(t("ONE CONTRACT AT A TIME"), t("Finish or abandon the one you have"))
         elseif c ~= nil then
             table.remove(S.offers, i)
@@ -418,7 +424,7 @@ local function tick(dt: number)
 
     -- Storm ended: offers renewed, the active contract uses up a storm.
     local active_now = st.active == true and clock() - st_at < 3
-    if run.was_active and not active_now and clock() - st_at < 3 then
+    if run.was_active and not active_now and clock() - st_at < 3 and career_on() then
         storm_ended()
         bc.next_at = 0
     end
@@ -453,6 +459,11 @@ local function tick(dt: number)
         end
     end
 
+    if run.career ~= career_on() then
+        run.career = career_on()
+        send_bonus()
+        bc.next_at = 0
+    end
     if clock() >= bc.bonus_at then
         send_bonus()
     end

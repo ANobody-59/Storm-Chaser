@@ -361,6 +361,22 @@ local T: { [string]: string } = {
     ["Pick a Weazel News job below"] = "Escolha um trabalho da Weazel News",
     ["No jobs right now - new ones after the next storm"] = "Sem trabalhos - novos após a próxima tempestade",
     ["Abandon contract"] = "Abandonar contrato",
+    ["CAREER MODE"] = "MODO CARREIRA",
+    ["CAREER MODE IS OFF"] = "MODO CARREIRA DESLIGADO",
+    ["CAREER MODE OFF"] = "MODO CARREIRA DESLIGADO",
+    ["CAREER MODE ON"] = "MODO CARREIRA LIGADO",
+    ["Career mode"] = "Modo carreira",
+    ["Career mode is off"] = "O modo carreira está desligado",
+    ["Contracts and rank; storms come on their own"] = "Contratos e patente; as tempestades vêm sozinhas",
+    ["Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns."] = "Contratos e sua patente de caçador contam. As tempestades vêm sozinhas: sem iniciar, congelar ou criar para fotos.",
+    ["Contracts count in career mode only"] = "Contratos só contam no modo carreira",
+    ["Free play: start storms any time. Contracts are paused."] = "Jogo livre: inicie tempestades quando quiser. Contratos ficam pausados.",
+    ["On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."] = "Ligado: contratos da Weazel News e sua\npatente contam. As tempestades vêm\nsozinhas: sem iniciar, congelar ou\ncriar para fotos. Desligado: livre.",
+    ["Storms come on their own. Turn career mode off to start one."] = "As tempestades vêm sozinhas. Desligue o modo carreira para iniciar uma.",
+    ["Storms come on their own. Weazel News contracts count."] = "As tempestades vêm sozinhas. Contratos da Weazel News contam.",
+    ["Turn it on in Chaser HQ > SETTINGS"] = "Ligue em Chaser HQ > AJUSTES",
+    ["Turn on career mode"] = "Ligar modo carreira",
+    ["Start a storm (off in career mode)"] = "Iniciar tempestade (não no modo carreira)",
 }
 
 return T

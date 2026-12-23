@@ -361,6 +361,22 @@ local T: { [string]: string } = {
     ["Pick a Weazel News job below"] = "Bir Weazel News işi seç",
     ["No jobs right now - new ones after the next storm"] = "İş yok - sonraki fırtınadan sonra yenileri gelir",
     ["Abandon contract"] = "Sözleşmeyi bırak",
+    ["CAREER MODE"] = "KARİYER MODU",
+    ["CAREER MODE IS OFF"] = "KARİYER MODU KAPALI",
+    ["CAREER MODE OFF"] = "KARİYER MODU KAPALI",
+    ["CAREER MODE ON"] = "KARİYER MODU AÇIK",
+    ["Career mode"] = "Kariyer modu",
+    ["Career mode is off"] = "Kariyer modu kapalı",
+    ["Contracts and rank; storms come on their own"] = "Sözleşmeler ve rütbe; fırtınalar kendiliğinden gelir",
+    ["Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns."] = "Sözleşmeler ve avcı rütben sayılır. Fırtınalar kendiliğinden gelir: başlatma, dondurma veya fotoğraf fırtınası yok.",
+    ["Contracts count in career mode only"] = "Sözleşmeler sadece kariyer modunda sayılır",
+    ["Free play: start storms any time. Contracts are paused."] = "Serbest oyun: fırtınaları istediğin zaman başlat. Sözleşmeler duraklatıldı.",
+    ["On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."] = "Açık: Weazel News sözleşmeleri ve\nrütben sayılır. Fırtınalar kendiliğinden\ngelir: başlatma, dondurma veya foto\nfırtınası yok. Kapalı: serbest oyun.",
+    ["Storms come on their own. Turn career mode off to start one."] = "Fırtınalar kendiliğinden gelir. Başlatmak için kariyer modunu kapat.",
+    ["Storms come on their own. Weazel News contracts count."] = "Fırtınalar kendiliğinden gelir. Weazel News sözleşmeleri sayılır.",
+    ["Turn it on in Chaser HQ > SETTINGS"] = "Chaser HQ > AYARLAR içinden aç",
+    ["Turn on career mode"] = "Kariyer modunu aç",
+    ["Start a storm (off in career mode)"] = "Fırtına başlat (kariyer modunda kapalı)",
 }
 
 return T

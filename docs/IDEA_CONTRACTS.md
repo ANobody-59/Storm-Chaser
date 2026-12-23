@@ -52,3 +52,21 @@ accept, done, rank up, expire and new offers.
 - Saves are throttled (one key at a time, batches 5 s apart); a crash may lose ~10 s of progress.
 - Tested only with a mock harness outside the game (accept, abandon, viewers job,
   rank up, carry-over, expiry, daily refresh).
+
+## Career mode
+
+Contracts and the chaser rank only count with **Career mode** on (Chaser HQ > SETTINGS,
+the phone's SETTINGS page, or the VISE Menu page). While it's on:
+
+- Storms only come on their own, on the "Time between storms" timer, even if
+  "Storms form on their own" is off.
+- Starting a storm or tornado (F9, Chaser HQ, the phone, the VISE Menu), photo spawns,
+  freezing a storm and picking the next storm's type are all refused, with a notice.
+- Calling off a storm still works (the next one comes after the usual wait).
+
+With it off, the mod is free play: spawn anything, and contracts are paused (offers stay,
+progress and the rank's viewer bonus stop until it's turned back on).
+
+Files: `storm_chaser.luau` (the setting, saved as `career_mode`; one spawn gate in the
+tick; command gate; `toggle_career`), `storm_contracts.luau`, `storm_phone.luau`,
+`storm_menu.luau`, 16 new phrases in all 8 languages.

@@ -361,6 +361,22 @@ for _, k in ipairs({
     "Pick a Weazel News job below",
     "No jobs right now - new ones after the next storm",
     "Abandon contract",
+    "CAREER MODE",
+    "CAREER MODE IS OFF",
+    "CAREER MODE OFF",
+    "CAREER MODE ON",
+    "Career mode",
+    "Career mode is off",
+    "Contracts and rank; storms come on their own",
+    "Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns.",
+    "Contracts count in career mode only",
+    "Free play: start storms any time. Contracts are paused.",
+    "On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play.",
+    "Storms come on their own. Turn career mode off to start one.",
+    "Storms come on their own. Weazel News contracts count.",
+    "Turn it on in Chaser HQ > SETTINGS",
+    "Turn on career mode",
+    "Start a storm (off in career mode)",
 }) do
     T[k] = k
 end

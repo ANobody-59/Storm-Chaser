@@ -361,6 +361,22 @@ local T: { [string]: string } = {
     ["Pick a Weazel News job below"] = "Choisissez un job Weazel News",
     ["No jobs right now - new ones after the next storm"] = "Aucun job - nouveaux après la prochaine tempête",
     ["Abandon contract"] = "Abandonner le contrat",
+    ["CAREER MODE"] = "MODE CARRIÈRE",
+    ["CAREER MODE IS OFF"] = "MODE CARRIÈRE DÉSACTIVÉ",
+    ["CAREER MODE OFF"] = "MODE CARRIÈRE DÉSACTIVÉ",
+    ["CAREER MODE ON"] = "MODE CARRIÈRE ACTIVÉ",
+    ["Career mode"] = "Mode carrière",
+    ["Career mode is off"] = "Le mode carrière est désactivé",
+    ["Contracts and rank; storms come on their own"] = "Contrats et rang ; les tempêtes viennent seules",
+    ["Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns."] = "Les contrats et votre rang de chasseur comptent. Les tempêtes viennent seules : pas de lancement, de gel ni de tempête photo.",
+    ["Contracts count in career mode only"] = "Les contrats ne comptent qu'en mode carrière",
+    ["Free play: start storms any time. Contracts are paused."] = "Jeu libre : lancez des tempêtes quand vous voulez. Contrats en pause.",
+    ["On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."] = "Activé : les contrats Weazel News et\nvotre rang comptent. Les tempêtes\nviennent seules : pas de lancement,\nde gel ni de photo. Désactivé : libre.",
+    ["Storms come on their own. Turn career mode off to start one."] = "Les tempêtes viennent seules. Désactivez le mode carrière pour en lancer une.",
+    ["Storms come on their own. Weazel News contracts count."] = "Les tempêtes viennent seules. Les contrats Weazel News comptent.",
+    ["Turn it on in Chaser HQ > SETTINGS"] = "Activez-le dans Chaser HQ > RÉGLAGES",
+    ["Turn on career mode"] = "Activer le mode carrière",
+    ["Start a storm (off in career mode)"] = "Lancer une tempête (pas en mode carrière)",
 }
 
 return T

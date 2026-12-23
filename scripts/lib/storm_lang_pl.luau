@@ -361,6 +361,22 @@ local T: { [string]: string } = {
     ["Pick a Weazel News job below"] = "Wybierz zlecenie Weazel News",
     ["No jobs right now - new ones after the next storm"] = "Brak zleceń - nowe po następnej burzy",
     ["Abandon contract"] = "Porzuć zlecenie",
+    ["CAREER MODE"] = "TRYB KARIERY",
+    ["CAREER MODE IS OFF"] = "TRYB KARIERY JEST WYŁĄCZONY",
+    ["CAREER MODE OFF"] = "TRYB KARIERY WYŁĄCZONY",
+    ["CAREER MODE ON"] = "TRYB KARIERY WŁĄCZONY",
+    ["Career mode"] = "Tryb kariery",
+    ["Career mode is off"] = "Tryb kariery jest wyłączony",
+    ["Contracts and rank; storms come on their own"] = "Zlecenia i ranga; burze przychodzą same",
+    ["Contracts and your chaser rank count. Storms come on their own: no starting, freezing or photo spawns."] = "Liczą się zlecenia i twoja ranga łowcy. Burze przychodzą same: bez wywoływania, zamrażania i burz do zdjęć.",
+    ["Contracts count in career mode only"] = "Zlecenia liczą się tylko w trybie kariery",
+    ["Free play: start storms any time. Contracts are paused."] = "Wolna gra: wywołuj burze kiedy chcesz. Zlecenia wstrzymane.",
+    ["On: Weazel News contracts and your\nchaser rank count. Storms come on\ntheir own: no starting, freezing or\nphoto spawns. Off: free play."] = "Wł.: liczą się zlecenia Weazel News\ni twoja ranga. Burze przychodzą same:\nbez wywoływania, zamrażania i burz\ndo zdjęć. Wył.: wolna gra.",
+    ["Storms come on their own. Turn career mode off to start one."] = "Burze przychodzą same. Wyłącz tryb kariery, aby wywołać burzę.",
+    ["Storms come on their own. Weazel News contracts count."] = "Burze przychodzą same. Liczą się zlecenia Weazel News.",
+    ["Turn it on in Chaser HQ > SETTINGS"] = "Włącz go w Chaser HQ > OPCJE",
+    ["Turn on career mode"] = "Włącz tryb kariery",
+    ["Start a storm (off in career mode)"] = "Wywołaj burzę (nie w trybie kariery)",
 }
 
 return T

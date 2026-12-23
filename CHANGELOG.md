@@ -2,6 +2,10 @@
 
 ## Unreleased (1.1)
 
+- Career mode (Chaser HQ > SETTINGS, phone, VISE Menu): contracts and the chaser rank
+  only count while it's on, and storms only come on their own (no starting, photo
+  spawns, freezing or picking the next storm's type). Off is free play.
+
 - Chaser HQ phone app (`storm_phone.luau`): the phone tile now opens an app drawn
   on Jason or Lucia's real 3D phone screen (LIVE, STORM and SETTINGS pages). It uses
   the game's own drawing, so it also shows with frame generation on. Footage and
