@@ -561,7 +561,7 @@ local funnel = {
     -- ang: the emitter's own angle round the column, advanced by dt * its rate (so a
     -- change of radius never makes it jump).
     fx = {} :: { { h: number, arm: number, lv: number, kind: string, j: number, k: number, miss: number?,
-        s: number, due: number, ang: number, p1: number, p2: number, p3: number, w1: number, w2: number, w3: number } },
+        s: number, due: number, ang: number, ox: number?, oy: number?, tx: number?, ty: number?, p1: number, p2: number, p3: number, w1: number, w2: number, w3: number } },
     arms = 5, levels = 16, dust = 3, debris = 10, cloud = 10, frame = 0,
     smoke = vise.joaat("veh_engine_smoke_plane"),
     dirt = vise.joaat("veh_air_downwash_dirt"),
@@ -601,6 +601,47 @@ function funnel.entry(arm: number, lv: number, kind: string)
         p1 = rand() * math.pi * 2, p2 = rand() * math.pi * 2, p3 = rand() * math.pi * 2,
         w1 = 0.35 + 0.5 * rand(), w2 = 0.35 + 0.5 * rand(), w3 = 0.5 + 0.7 * rand(),
     }
+end
+
+-- The column's slow lean and S-curve at a height share (0 foot .. 1 top).
+function funnel.lean(share: number, r0: number): (number, number)
+    local lx = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
+    local ly = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
+    return lx, ly
+end
+
+-- A random point inside a disc of radius rmax, closer to the middle more often
+-- (r = rmax * u^1.3: seen side-on the smoke is densest down the axis).
+function funnel.pick(rmax: number): (number, number)
+    local r = rmax * rand() ^ 1.3
+    local a = rand() * math.pi * 2
+    return math.cos(a) * r, math.sin(a) * r
+end
+
+-- Slow random walk inside a disc of radius R * lim: the emitter heads in a straight
+-- line to a random target at its own speed (2.5-4 m/s, enough to keep trailing smoke),
+-- and picks a new target when it gets there. Positions are kept as fractions of R so
+-- they stay inside the disc as the funnel changes size. With place = true (the
+-- emitter is about to (re)start) it jumps to a fresh random point. Returns the offset
+-- in metres and its distance from the axis as a fraction of R * lim.
+function funnel.wander(e: any, dt: number, R: number, lim: number, place: boolean): (number, number, number)
+    local rmax = math.max(R * lim, 1.5)
+    if place or e.ox == nil then
+        e.ox, e.oy = funnel.pick(1)
+        e.tx, e.ty = funnel.pick(1)
+    end
+    local dx, dy = e.tx - e.ox, e.ty - e.oy
+    local d = math.sqrt(dx * dx + dy * dy)
+    local step = dt * (2.5 + 1.5 * e.j) / rmax
+    if d <= step or d < 1e-4 then
+        e.ox, e.oy = e.tx, e.ty
+        e.tx, e.ty = funnel.pick(1)
+    else
+        e.ox += dx / d * step
+        e.oy += dy / d * step
+    end
+    local frac = math.min(1, math.sqrt(e.ox * e.ox + e.oy * e.oy))
+    return e.ox * rmax, e.oy * rmax, frac
 end
 
 function funnel.stop_all()
@@ -762,28 +803,28 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + 0.5
                 scale = 2 -- small: the dirt effect sprays leaves, and a lot of them
             elseif e.kind == "core" then
+                -- the dense middle of the column: wanders inside the inner third
                 local share = (e.lv - 1) / (funnel.levels - 1)
-                local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
-                local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
-                -- each core puff circles at its own rate and phase (they all used to turn
-                -- together at one speed and sit at fixed heights, so they stacked into beads),
-                -- never slower than ~2 m/s so the emitter keeps trailing smoke steadily
-                -- Slow, like the middle of a real vortex: 3-5 m/s round a small circle.
-                -- (It used to turn at ~3 rad/s, 20+ m/s near the top, and fling its
-                -- smoke out of the middle toward the walls.)
-                local wob = math.max((rb + (rt - rb) * share ^ 2.2) * 0.2, 2)
-                e.ang += dt * (3 + 2 * e.j) / wob
-                local ca = e.ang
+                local R = rb + (rt - rb) * share ^ 2.2
                 local band = (height + 6) / funnel.levels
-                x = cx + lean + math.cos(ca) * wob
-                y = cy + lean2 + math.sin(ca) * wob
+                local ox, oy, frac = funnel.wander(e, dt, R, 0.35, e.h <= 0)
+                local lx, ly = funnel.lean(share, r0)
+                local spin = funnel.t * 0.12
+                local cs, sn = math.cos(spin), math.sin(spin)
+                x = cx + lx + ox * cs - oy * sn
+                y = cy + ly + ox * sn + oy * cs
                 z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.2 + math.sin(funnel.t * e.w3 + e.p3) * band * 0.35
-                scale = 9 + 14 * share ^ 1.2
+                scale = (9 + 14 * share ^ 1.2) * (1.1 - 0.2 * frac)
             elseif e.kind == "debris" then
-                -- a wider, slower debris cloud rolling round the base
-                local a = funnel.t * (1.2 + e.j) + e.arm * (math.pi * 2 / funnel.debris)
-                local r = r0 * (0.12 + 0.2 * e.k + 0.05 * math.sin(funnel.t * 0.7 + e.arm))
-                x, y, z = cx + math.cos(a) * r, cy + math.sin(a) * r, funnel.ground + 1 + 8 * e.j + 3 * math.sin(funnel.t * 1.1 + e.arm)
+                -- a wider debris cloud churning round the base. It wanders like the wall
+                -- puffs (a fast orbit here painted a ring whose two sides stood either
+                -- side of the rope as two dark feet).
+                local ox, oy = funnel.wander(e, dt, r0, 0.35, e.h <= 0)
+                local spin = funnel.t * 0.12
+                local cs, sn = math.cos(spin), math.sin(spin)
+                x = cx + ox * cs - oy * sn
+                y = cy + ox * sn + oy * cs
+                z = funnel.ground + 1 + 8 * e.j + 3 * math.sin(funnel.t * 1.1 + e.arm)
                 scale = 6 + 4 * e.k
             elseif e.kind == "cloud" then
                 -- the wall cloud: a wide, slowly turning lowering the funnel hangs from.
@@ -797,37 +838,27 @@ function funnel.tick(dt: number, px: number, py: number, pz: number)
                 scale = 18 + 8 * e.j
             else
                 local share = (e.lv - 1) / (funnel.levels - 1) -- 0 at the foot, 1 at the top
-                -- Fill the column's cross-section, weighted to the middle. Two things kept
-                -- the funnel hollow, so up close (30-150 m, its top 60-90 m across) its
-                -- two sides read as two columns:
-                --  * radii: the arms sat on a uniform disc scaled out to 1.2x the funnel
-                --    radius, so most of the smoke was in the outer half;
-                --  * speed: every wall puff circled at 22-32 m/s whatever its radius, so
-                --    smoke from the inner orbits was flung outward to the walls too, and
-                --    each fast orbit, seen side-on, piles its smoke at its left and right
-                --    ends.
-                -- Now each level's arms take radii spread evenly from near the axis to
-                -- 0.9x the funnel radius (rotated level by level), and they turn like a
-                -- real vortex core: about the same angular rate at every radius, so inner
-                -- puffs move slowly (never under 2.5 m/s, to keep trailing smoke steadily)
-                -- and only the outermost ones move fast. Seen side-on the smoke is
-                -- densest down the middle and thins toward the edges.
-                local slot = (e.arm + e.lv * 2) % funnel.arms
-                local fill = (slot + 0.5 + 0.5 * (e.p3 / (math.pi * 2) - 0.5)) / funnel.arms
-                local ring = (rb + (rt - rb) * share ^ 2.2) * 0.95 * fill
-                e.ang += dt * math.max(0.5 + 0.3 * e.j, 2.5 / math.max(ring, 1))
-                -- arms twist round the column level by level, with some randomness, so the
-                -- puffs overlap into a churning wall instead of neat rows
-                local a = e.ang + e.arm * (math.pi * 2 / funnel.arms) + e.lv * 0.6 + e.j * 1.5
-                -- the whole column leans and snakes in an S-curve
-                local lean = r0 * 0.22 * math.sin(share * math.pi) * math.sin(funnel.t * 0.25)
-                local lean2 = r0 * 0.12 * math.sin(share * math.pi * 2) * math.cos(funnel.t * 0.31)
-                x = cx + math.cos(a) * ring + lean
-                y = cy + math.sin(a) * ring + lean2
+                -- No orbits. Every looped smoke emitter leaves its smoke along the path it
+                -- moves on, so an emitter circling the axis painted a ring of smoke, and a
+                -- ring seen side-on is densest at its left and right ends. Two fixes that
+                -- only changed the orbit radii and speeds still gave two edge columns.
+                -- Now each emitter wanders slowly in straight lines between random points
+                -- inside the level's disc (picked closer to the middle more often), so
+                -- its trail is a scatter of short chords: densest down the middle, no
+                -- edges. The whole pattern turns very slowly (one turn in ~50 s) to hint
+                -- at rotation without painting rings.
+                local R = rb + (rt - rb) * share ^ 2.2
+                local ox, oy, frac = funnel.wander(e, dt, R, 0.9, e.h <= 0)
+                local lx, ly = funnel.lean(share, r0)
+                local spin = funnel.t * 0.12 + e.lv * 0.4
+                local cs, sn = math.cos(spin), math.sin(spin)
+                x = cx + lx + ox * cs - oy * sn
+                y = cy + ly + ox * sn + oy * cs
                 -- starts a little below the ground so the rope always meets it
                 local band = (height + 6) / funnel.levels
-                z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.4 + math.sin(funnel.t * 1.3 + e.arm * 2.4 + e.lv) * 3
-                scale = 8 + 12 * share ^ 1.2
+                z = funnel.ground - 6 + share * (height + 6) + (e.k - 0.5) * band * 1.4 + math.sin(funnel.t * e.w3 + e.p3 + e.lv) * 3
+                -- bigger puffs near the axis, smaller toward the edge
+                scale = (8 + 12 * share ^ 1.2) * (1.15 - 0.35 * frac)
             end
             -- a slow personal drift of +-1.5 m (more vertically) on every emitter so puffs
             -- from neighbours never land on the same spot in the same rhythm
