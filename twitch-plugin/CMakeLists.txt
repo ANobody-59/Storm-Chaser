@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # The mod's version lives here only. It is written into the plugin's file
 # details (src/version.rc.in), and a release tag must match it (v1.0.0 -> 1.0.0).
-project(StormChaserTwitch VERSION 1.0.0 LANGUAGES CXX)
+project(StormChaserTwitch VERSION 1.1.0 LANGUAGES CXX)
 
 set(VISE_SDK_INCLUDE_DIR "" CACHE PATH "Path to VISE's sdk/include folder (vise.h)")
 if(NOT EXISTS "${VISE_SDK_INCLUDE_DIR}/vise.h")

@@ -18,17 +18,23 @@ footage for real in-game cash.
   edge, outer bands, rain bands, core, eye wall). The weather follows how close
   you are: clouds, then rain, thunder and lightning, then hurricane conditions.
 - **EF2 and EF4 tornadoes** `[EXPERIMENTAL]`: a particle funnel that lifts and
-  throws cars and people. It works, but it doesn't look as good as it should
-  yet.
+  throws cars and people, and you too if you walk into its core.
+- **Career mode:** Weazel News contracts and a chaser rank from Rookie to Legend.
+  Storms only come on their own while it's on, so ranks are earned. Turn it off
+  for free play.
+- **Aftermath runs:** after a storm, rescue stranded people along its path and
+  hand out supplies for cash.
 - **Film and stream:** pull out the phone camera to film. A Snapmatic-style LIVE
   overlay shows viewers, tips and a chat that reacts to the storm. The closer
   and wilder the shot, the more it's worth, and lightning caught on camera is
   the money shot.
 - **Get paid:** footage sells for real game cash. Keep clips in your footage
   library and sell them later, but they lose value over time.
-- **Chaser HQ:** go live, sell footage, buy and pick chase vehicles, and change
-  settings (including how often storms form, how often they're tornadoes and
-  the language), on foot or while driving.
+- **Chaser HQ on your phone:** the Chaser HQ tile opens a folder of five apps
+  drawn on your character's real phone screen: go live, storm controls,
+  contracts, aftermath jobs and settings (how often storms form, how often
+  they're tornadoes, career mode, language). F6 opens the full panel for selling
+  footage and buying chase vehicles.
 - **Seven chase vehicles**, from a free Burrito van to an armored Brute Riot
   (black or olive). A driver brings yours from down the road.
 - **Chaser gear:** one button in Chaser HQ's LIVE tab puts on a storm-chasing outfit

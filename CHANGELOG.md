@@ -1,33 +1,33 @@
 # Changelog
 
-## Unreleased (1.1)
+## 1.1.0 (2026-12-22)
 
-- Tornadoes are dangerous on foot: near the funnel you're pushed over, and in its core
-  it grabs you and throws you far out of its side, like the people and cars it flings.
-  One throw at a time (45 s, and you must get clear of the funnel first). The landing
-  can hurt or kill you.
-- Tornado funnel reads as one column up close (smoke no longer drawn in rings).
-- Aftermath: stranded people only on the storm's path, at a main road's edge; custom
-  map icons for stranded people and supply drops; shorter notices.
+- **Chaser HQ on your real phone** (`storm_phone.luau`): the Chaser HQ tile opens a
+  folder of five apps (LIVE, STORM, CONTRACTS, AFTERMATH, SETTINGS) drawn on Jason
+  or Lucia's actual 3D phone screen with the game's own drawing, so it should also
+  show with frame generation on (not tested yet). Controller or keyboard (arrows, Enter, Backspace).
+  Footage and Garage still open the full panel (F6). Method credited to phone-kit,
+  vise-trailer and Palmshift (see CONTRIBUTORS.md).
+- **Career mode** (SETTINGS, phone or VISE Menu): Weazel News contracts (film a
+  tornado up close, go live in the eye wall, reach a viewer count...) pay cash and
+  reputation; rank up from Rookie to Legend for better pay and bigger audiences.
+  While it's on, storms only come on their own (no starting, photo spawns, freezing
+  or picking the next storm's type). Off is free play, with contracts paused.
+- **Aftermath runs** (`storm_aftermath.luau`): when a storm ends, jobs appear along
+  its path. Drive a stranded person from the roadside to a shelter, or park your
+  chase vehicle at a supply drop for 10 s. Custom map icons; a goodwill viewer bump
+  while you're live. No jobs in prisons, airports, military sites, refineries or
+  water.
+- **Tornadoes are dangerous on foot:** near the funnel you're pushed over, and in its
+  core it grabs you and throws you far out of its side. One throw at a time (45 s,
+  and you must get clear of the funnel first). The landing can hurt or kill you.
+- **Tornado funnel** reads as one column up close (its smoke was drawn in rings,
+  which looked like two tornadoes side by side).
 
-- Career mode (Chaser HQ > SETTINGS, phone, VISE Menu): contracts and the chaser rank
-  only count while it's on, and storms only come on their own (no starting, photo
-  spawns, freezing or picking the next storm's type). Off is free play.
+### Known issues
 
-- Aftermath jobs (`storm_aftermath.luau`): when a storm ends, 2-4 jobs appear near
-  its path. Drive a stranded person to the nearest shelter, or stop your chase
-  vehicle at a supply drop for 10 s. Paid on finish; a goodwill viewer bump while
-  you're live. Listed on a new AFTERMATH page in the Chaser HQ phone app (pick one
-  to set a waypoint). Jobs end when the next storm starts or after 10 minutes.
-- Chaser HQ phone app (`storm_phone.luau`): the phone tile now opens an app drawn
-  on Jason or Lucia's real 3D phone screen (LIVE, STORM and SETTINGS pages). It uses
-  the game's own drawing, so it also shows with frame generation on. Footage and
-  Garage still open the full panel (F6). Method credited to phone-kit, vise-trailer
-  and Palmshift (see CONTRIBUTORS.md).
-- Weazel News contracts and chaser rank (`storm_contracts.luau`): up to 3 jobs at a
-  time ("film a tornado within 300 m", "reach 15K viewers", ...), taken one at a time
-  from the phone app's new CONTRACTS page. Jobs pay cash and reputation; reputation
-  raises your rank from Rookie to Legend for better-paying jobs and a small viewer bonus.
+- The chase van can still show two map icons.
+- Twitch chat is still untested with a real stream.
 
 ## 1.0.0 (2026-12-22)
 

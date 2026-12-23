@@ -51,6 +51,10 @@ request. Their work was checked and installed by the main Claude session.
 | German, Polish and Turkish chat | Wrote the German, Polish and Turkish viewer chat |
 | Weazel News contracts + chaser rank | Wrote `storm_contracts.luau`: Weazel News jobs, rank tiers and the phone's CONTRACTS page |
 | Aftermath jobs | Wrote `storm_aftermath.luau`: stranded-person rides and supply drops after each storm |
+| Storm probes | Built Twister-style storm probes (kept on a branch, not in this release) |
+| Tornado funnel fix | Found the funnel's hollow cone and filled it in |
+| Tornado funnel fix, second pass | Spread the smoke toward the middle and filled in the wall cloud |
+| Tornado funnel fix, third pass | Found the smoke rings that looked like two tornadoes and replaced them |
 
 ## Thanks
 
