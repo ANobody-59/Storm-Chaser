@@ -39,6 +39,7 @@ local CONFIG = {
     job_life_s = 10 * 60,     -- a job not started by then runs out
     sample_s = 3.0,           -- storm path sampled this often...
     sample_min_m = 120,       -- ...when it moved at least this far
+    stranded_max_m = 2500,    -- stranded people only on the storm's path, at most this far from you
     track_max = 200,
     reach_min_m = 250,        -- jobs this far from you...
     reach_max_m = 1600,       -- ...and no farther (far path points are pulled closer)
@@ -248,8 +249,8 @@ end
 
 -- Closest road node to a point: x, y, z, heading (radians, 0 = +y). nil if none.
 local node_pos, node_head = buffer.create(16), buffer.create(16)
-local function road_node(x: number, y: number, z: number): (number?, number, number, number)
-    for _, flags in ipairs({ 0, 1 }) do
+local function road_node(x: number, y: number, z: number, main_only: boolean?): (number?, number, number, number)
+    for _, flags in ipairs(if main_only then { 0 } else { 0, 1 }) do
         buffer.fill(node_pos, 0, 0)
         buffer.fill(node_head, 0, 0)
         local ok, found = call("PATH::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING", "v3,buf,buf,i32->b", x, y, z, node_pos, node_head, flags)
@@ -277,6 +278,38 @@ local function safe_spot(x: number, y: number, z: number): (number?, number, num
                 and math.abs(sx - x) + math.abs(sy - y) < 120 and no_go(sx, sy) == nil then
                 return sx, sy, sz
             end
+        end
+    end
+    return nil, 0, 0
+end
+
+local function indoors(x: number, y: number, z: number): boolean
+    local ok, id = pcall(N, "INTERIOR::GET_INTERIOR_AT_COORDS", "v3->i32", x, y, z + 1.0)
+    return ok and type(id) == "number" and id ~= 0
+end
+
+-- Where a stranded person can wait so you can drive right up: the edge of a main road
+-- (never a car park, alley or a building's inner road), outdoors, not in water or a no-go
+-- place. Searches the given point, then rings round it out to `reach` m. nil if nothing.
+local function road_spot(x: number, y: number, z: number, reach: number): (number?, number, number)
+    local tries = { { 0, 0 } }
+    for _, r in ipairs({ reach * 0.4, reach }) do
+        for k = 0, 7 do
+            local a = k * math.pi / 4
+            table.insert(tries, { math.cos(a) * r, math.sin(a) * r })
+        end
+    end
+    for _, o in tries do
+        local nx, ny, nz, nh = road_node(x + o[1], y + o[2], z, true)
+        if nx ~= nil and flat(nx :: number, ny, x, y) <= reach + 60 and no_go(nx :: number, ny) == nil
+            and not indoors(nx :: number, ny, nz) then
+            -- the road's edge, 3.5 m right of the centre line (heading may come in degrees)
+            local h = if math.abs(nh) > math.pi * 2 + 0.1 then math.rad(nh) else nh
+            local ex, ey = (nx :: number) + math.cos(h) * 3.5, ny + math.sin(h) * 3.5
+            if not indoors(ex, ey, nz) and not in_water(ex, ey) then
+                return ex, ey, nz
+            end
+            return nx, ny, nz
         end
     end
     return nil, 0, 0
@@ -470,7 +503,7 @@ local function free_seat(v: string): number?
 end
 
 local function note(body: string, seconds: number?)
-    pcall(GameUI.hint, t("AFTERMATH"), body, seconds or 6)
+    pcall(GameUI.hint, t("AFTERMATH"), body, seconds or 3.5) -- short: it covers the screen
 end
 
 local function money(n: number): string
@@ -482,8 +515,64 @@ local function money(n: number): string
     return "$" .. out
 end
 
-local function add_blip(x: number, y: number, z: number, color: number, text: string): number?
-    local ok, id, err = pcall(GameUI.blip, { coords = { x, y, z }, color = color, text = text })
+-- Custom map icons for the two jobs (vise.gameui.map, as storm_chaser.luau's storm icon):
+-- a waving person on orange for stranded people, a supply crate on green for supply drops.
+-- Until they're ready (or if this VISE has no custom icons) the markers are plain colours.
+local ICONS: { [string]: any } = {
+    stranded = { image = "storm_aftermath_stranded.png", ground = 0xFF8F00, style = nil },
+    supplies = { image = "storm_aftermath_supplies.png", ground = 0x2E7D32, style = nil },
+}
+local icon_state = { done = false, tries = 0, wait = 1.0 }
+local function icons_tick(dt: number)
+    if icon_state.done then
+        return
+    end
+    icon_state.wait -= dt
+    if icon_state.wait > 0 then
+        return
+    end
+    icon_state.wait = 1.0
+    icon_state.tries += 1
+    local g = (vise :: any).gameui
+    local m = if type(g) == "table" then g.map else nil
+    if type(m) ~= "table" or type(m.sprite_add) ~= "function" or type(m.style_add) ~= "function" then
+        icon_state.done = true
+        vise.log(TAG .. "this VISE has no custom map icons; jobs use coloured markers")
+        return
+    end
+    local all = true
+    for kind, ic in ICONS do
+        if ic.style == nil then
+            local _, sp = pcall(m.sprite_add, "storm_aftermath_" .. kind, { image = ic.image, shape = "circle", fit = "cover", ground = ic.ground })
+            local st2: any = nil
+            if type(sp) == "number" and sp ~= 0 then
+                _, st2 = pcall(m.style_add, "storm_aftermath_" .. kind .. "_style",
+                    { parent = vise.joaat("blip_style_objective"), sprite = sp, sprite_color = 0xFFFFFF })
+            end
+            if type(st2) == "number" and st2 ~= 0 then
+                ic.style = st2
+            else
+                all = false
+            end
+        end
+    end
+    if all then
+        icon_state.done = true
+        vise.log(TAG .. "job map icons ready")
+    elseif icon_state.tries >= 15 then
+        icon_state.done = true
+        vise.log(TAG .. "job map icons refused; jobs use coloured markers")
+    end
+end
+
+local function add_blip(x: number, y: number, z: number, color: number, text: string, kind: string?): number?
+    local opts: any = { coords = { x, y, z }, color = color, text = text }
+    local ic = if kind ~= nil then ICONS[kind] else nil
+    if ic ~= nil and ic.style ~= nil then
+        opts.style = ic.style
+        opts.color = nil
+    end
+    local ok, id, err = pcall(GameUI.blip, opts)
     if ok and type(id) == "number" then
         return id
     end
@@ -709,8 +798,39 @@ local function create_jobs(path: { any }, px: number, py: number, pz: number)
     table.sort(cands, function(a, b)
         return (a.spare and 1 or 0) < (b.spare and 1 or 0)
     end)
+    -- Stranded people only where the storm actually went: its path points (a little jitter),
+    -- not pulled toward you. Supply drops use the wider list below.
+    local on_path: { any } = {}
+    for _, p in ipairs(path) do
+        local x, y = p.x + (math.random() - 0.5) * 80, p.y + (math.random() - 0.5) * 80
+        local d = flat(x, y, px, py)
+        if d >= CONFIG.reach_min_m and d <= CONFIG.stranded_max_m and no_go(x, y) == nil then
+            table.insert(on_path, { x = x, y = y, z = if p.z ~= 0 then p.z else pz, path = true })
+        end
+    end
+    for i = #on_path, 2, -1 do
+        local k = math.random(1, i)
+        on_path[i], on_path[k] = on_path[k], on_path[i]
+    end
     local want = math.random(CONFIG.min_jobs, CONFIG.max_jobs)
     local picked: { any } = {}
+    local stranded_left = math.min(2, want - 1)
+    for _, c in ipairs(on_path) do
+        if stranded_left <= 0 then
+            break
+        end
+        local ok = true
+        for _, q in ipairs(picked) do
+            if flat(q.x, q.y, c.x, c.y) < CONFIG.spread_m then
+                ok = false
+                break
+            end
+        end
+        if ok then
+            table.insert(picked, c)
+            stranded_left -= 1
+        end
+    end
     for _, c in ipairs(cands) do
         if #picked >= want then
             break
@@ -727,24 +847,24 @@ local function create_jobs(path: { any }, px: number, py: number, pz: number)
         end
     end
     for i, c in ipairs(picked) do
-        local kind = if i == 1 then "stranded" elseif i == 2 then "supplies" elseif math.random() < 0.5 then "stranded" else "supplies"
+        local kind = if c.path then "stranded" else "supplies"
         local j: any = { id = next_id, kind = kind, x = c.x, y = c.y, z = c.z, phase = "open", t = 0, age = 0,
             snapped = false, retry = 0 }
         next_id += 1
         if kind == "stranded" then
             local _, sd = nearest_shelter(c.x, c.y)
             j.pay = round10(math.min(CONFIG.pay_stranded_max, (CONFIG.pay_stranded + sd * CONFIG.pay_stranded_per_m) * st.mult))
-            j.blip = add_blip(c.x, c.y, c.z, CONFIG.color_stranded, t("Stranded person"))
+            j.blip = add_blip(c.x, c.y, c.z, CONFIG.color_stranded, t("Stranded person"), "stranded")
         else
             j.pay = round10(math.min(CONFIG.pay_supplies_max,
                 (CONFIG.pay_supplies + flat(c.x, c.y, px, py) * CONFIG.pay_supplies_per_m) * st.mult))
-            j.blip = add_blip(c.x, c.y, c.z, CONFIG.color_supplies, t("Supply drop"))
+            j.blip = add_blip(c.x, c.y, c.z, CONFIG.color_supplies, t("Supply drop"), "supplies")
         end
         table.insert(jobs, j)
         vise.log(string.format(TAG .. "[%d] %s at %.0f, %.0f (%.0f m from you), pay %d", j.id, kind, c.x, c.y, flat(c.x, c.y, px, py), j.pay))
     end
     if #jobs > 0 then
-        note(t("%d aftermath jobs near the storm's path - see Chaser HQ on your phone", #jobs), 8)
+        note(t("%d aftermath jobs near the storm's path - see Chaser HQ on your phone", #jobs), 5)
     end
 end
 
@@ -754,6 +874,20 @@ local function snap(j: any, px: number, py: number)
         return
     end
     j.snapped = true
+    if j.kind == "stranded" then
+        -- on the storm's path, at a main road's edge you can drive up to
+        local ex, ey, ez = road_spot(j.x, j.y, j.z, 150)
+        if ex == nil then
+            vise.log(string.format(TAG .. "[%d] no main road near the storm's path at %.0f, %.0f: job dropped", j.id, j.x, j.y))
+            note(t("An aftermath job couldn't be reached - dropped"))
+            end_job(j, "no road on the path")
+            return
+        end
+        j.x, j.y, j.z = ex :: number, ey, ez
+        move_blip(j.blip, j.x, j.y, j.z)
+        vise.log(string.format(TAG .. "[%d] stranded spot at a road's edge: %.0f, %.0f", j.id, j.x, j.y))
+        return
+    end
     -- the nearest road, unless it's in a no-go place (a prison's inner roads, a runway...):
     -- then try roads around the spot, and give the job up if none will do
     local nx, ny, nz, nh = road_node(j.x, j.y, j.z)
@@ -855,15 +989,14 @@ function PH.open(j: any, dt: number, me: string, px: number, py: number, pz: num
         return
     end
     if not j.refined then
-        -- close enough for the ground to be loaded: stand them on the pavement, not in a building
+        -- last check before spawning, with the ground loaded: never indoors
         j.refined = true
-        local sx, sy, sz = safe_spot(j.x, j.y, j.z)
-        if sx ~= nil then
-            j.x, j.y, j.z = sx :: number, sy, sz
-            move_blip(j.blip, j.x, j.y, j.z)
-            vise.log(string.format(TAG .. "[%d] stranded spot moved to the pavement at %.0f, %.0f", j.id, j.x, j.y))
-        else
-            vise.log(string.format(TAG .. "[%d] no pavement spot found near %.0f, %.0f; using the road spot", j.id, j.x, j.y))
+        if indoors(j.x, j.y, j.z) then
+            local ex, ey, ez = road_spot(j.x, j.y, j.z, 150)
+            if ex ~= nil then
+                j.x, j.y, j.z = ex :: number, ey, ez
+                move_blip(j.blip, j.x, j.y, j.z)
+            end
         end
     end
     if d > CONFIG.spawn_force_m and on_screen(j.x, j.y, j.z + 1) then
@@ -1054,7 +1187,7 @@ function PH.ride(j: any, dt: number, me: string, px: number, py: number, pz: num
         j.x, j.y, j.z = x :: number, y, z
         remove_blip(j.shelter_blip)
         j.shelter_blip = nil
-        j.blip = add_blip(j.x, j.y, j.z, CONFIG.color_stranded, t("Stranded person"))
+        j.blip = add_blip(j.x, j.y, j.z, CONFIG.color_stranded, t("Stranded person"), "stranded")
         call("TASK::TASK_STAND_STILL", "h,i32->", j.ped, -1)
         set_phase(j, "wait", "out of the vehicle")
         return
@@ -1133,6 +1266,7 @@ vise.on_tick(function(dt: number)
     if not vise.native.available() then
         return
     end
+    pcall(icons_tick, dt)
     local me, px, py, pz = player()
     cur_me = me
     if flags.started then
