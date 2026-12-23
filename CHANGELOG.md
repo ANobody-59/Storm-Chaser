@@ -2,9 +2,10 @@
 
 ## Unreleased (1.1)
 
-- Tornadoes pick you up on foot: a few lifts round the funnel, then one fling out of
-  its side. One ride at a time (45 s, and you must get clear of the funnel first), and
-  you can't be hurt from it until a few seconds after you land.
+- Tornadoes are dangerous on foot: near the funnel you're pushed over, and in its core
+  it grabs you and throws you far out of its side, like the people and cars it flings.
+  One throw at a time (45 s, and you must get clear of the funnel first). The landing
+  can hurt or kill you.
 - Tornado funnel reads as one column up close (smoke no longer drawn in rings).
 - Aftermath: stranded people only on the storm's path, at a main road's edge; custom
   map icons for stranded people and supply drops; shorter notices.

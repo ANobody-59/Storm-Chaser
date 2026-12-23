@@ -61,19 +61,15 @@ local CONFIG = {
     tornado_toss_core = 0.4,   -- inside this share of the funnel radius
     tornado_toss_up = 6.0,     -- m/s upward for that one toss
     tornado_toss_cooldown = 60,
-    -- The ride (on foot, in the core): picked up and spun round the funnel by a few lifts
-    -- (never every frame), then flung out of its side ONCE. No new ride until you've been
-    -- clear of the funnel for ride_clear_s AND ride_cooldown has passed, so it can't loop.
-    -- You can't be hurt from the pickup until ride_safe_s after the fling (landing included).
-    ride_pulses = 4,           -- lifts before the fling
-    ride_every = 0.7,          -- seconds between lifts
-    ride_up = 9.0,             -- m/s up per lift (none above ride_max_m)
-    ride_spin = 9.0,           -- m/s round the funnel per lift
-    ride_max_m = 25,           -- no more lift above this height over the ground
-    ride_fling = 16.0,         -- m/s out of the side at the end
-    ride_safe_s = 6,           -- seconds you can't be hurt after the fling
-    ride_cooldown = 45,        -- seconds after a fling before the next ride
-    ride_clear_s = 4,          -- seconds you must spend clear of the funnel before the next ride
+    -- Grabbed (on foot, in the core): one throw out of the funnel's side and away, like
+    -- the people and cars it flings. Tornadoes are dangerous: the landing can hurt or kill.
+    -- No new grab until you've been clear of the funnel for grab_clear_s AND grab_cooldown
+    -- has passed (and you're back up), so it can never throw you over and over.
+    grab_out = 24.0,           -- m/s away from the funnel
+    grab_spin = 12.0,          -- m/s round it (the throw curves with the wind)
+    grab_up = 12.0,            -- m/s up: flying, not a hop
+    grab_cooldown = 45,        -- seconds after a throw before the next grab
+    grab_clear_s = 4,          -- seconds you must spend clear of the funnel first
 }
 
 local TAG = "storm_danger: "
@@ -295,8 +291,8 @@ local grabbed: { Grabbed } = {}
 local grab_t = 0.0
 local lifted_said = false
 local toss_cool = 0.0 -- seconds until the funnel core can toss you again on foot
--- The tornado ride (see CONFIG.ride_*): one at a time, never looping.
-local ride = { on = false, t = 0.0, pulses = 0, next = 0.0, safe = 0.0, cool = 0.0, clear = 99.0, ped = nil :: string?, shielded = false }
+-- The tornado's grab (see CONFIG.grab_*): one throw, then a cooldown; never looping.
+local grab_me = { cool = 0.0, clear = 99.0 }
 local knock_cool = 0.0 -- seconds until anything can knock you down again (gust, funnel, bolt)
 local stand_t = 0.0 -- seconds you've been on your feet (not ragdolled) since the last fall
 local foot_slowed = false -- we've slowed your walk (put back when the wind drops)
@@ -524,38 +520,8 @@ local function grab_traffic(dt: number, player_veh: string?, pz: number, ped: st
     end
 end
 
-local function ride_shield(ped: string?, on: boolean)
-    if ped ~= nil and vise.native.handle_valid(ped) then
-        pcall(N, "ENTITY::SET_ENTITY_INVINCIBLE", "h,b->", ped, on)
-    end
-    ride.shielded = on
-end
-
--- Ends the ride (if one is on) without a fling: tornado gone, you got in a vehicle, etc.
-local function ride_stop(why: string)
-    if ride.on then
-        ride.on = false
-        ride.safe = CONFIG.ride_safe_s
-        ride.cool = CONFIG.ride_cooldown
-        ride.clear = 0
-        emit("knockdown", "tornado ride ended: " .. why)
-    end
-end
-
--- Runs every tick, storm or no storm: timers, and the shield comes off on time.
-local function ride_tick(dt: number)
-    ride.cool = math.max(0, ride.cool - dt)
-    if ride.on then
-        ride.t += dt
-        if ride.t > 8 then
-            ride_stop("took too long")
-        end
-    elseif ride.safe > 0 then
-        ride.safe -= dt
-        if ride.safe <= 0 and ride.shielded then
-            ride_shield(ride.ped, false)
-        end
-    end
+local function grab_tick(dt: number)
+    grab_me.cool = math.max(0, grab_me.cool - dt)
 end
 
 local function tornado_tick(dt: number, ped: string, veh: string?, px: number, py: number, pz: number)
@@ -574,12 +540,11 @@ local function tornado_tick(dt: number, ped: string, veh: string?, px: number, p
         table.clear(grabbed)
     end
     if d > storm.funnel * 1.3 then
-        ride.clear += dt
-    elseif not ride.on and ride.safe <= 0 then
-        ride.clear = 0
+        grab_me.clear += dt
+    else
+        grab_me.clear = 0
     end
     if veh ~= nil then
-        ride_stop("in a vehicle")
         local hold = if storm.in_chase then storm.chase_wind else 1
         local ax, ay, az = funnel_push(px, py, pz, ground_z, hold, dt)
         push(veh, ax, ay, az)
@@ -592,45 +557,22 @@ local function tornado_tick(dt: number, ped: string, veh: string?, px: number, p
         -- On foot: never touch your velocity while you're ragdolled (doing that every
         -- frame crashed the game). Near the funnel you get knocked over now and then
         -- (shared knockdown cooldown, and only once you're back up); only right in the
-        -- core do you get one real toss, at most every tornado_toss_cooldown seconds.
+        -- core does it grab you and throw you away, once per grab_cooldown (CONFIG.grab_*).
         local ax, ay, _, pd = funnel_push(px, py, pz, ground_z, 0.8, dt)
         toss_cool = math.max(0, toss_cool - dt)
         local tx, ty = -dy / math.max(d, 1), dx / math.max(d, 1)
-        if ride.on then
-            -- Up and round: a lift every ride_every s (never every frame), then one fling.
-            ride.next -= dt
-            if ride.next <= 0 then
-                if ride.pulses < CONFIG.ride_pulses then
-                    ride.pulses += 1
-                    ride.next = CONFIG.ride_every
-                    local up = if pz - ground_z < CONFIG.ride_max_m then CONFIG.ride_up else 0.5
-                    local il = math.max(d, 1)
-                    knock_down(ped, tx, ty, true) -- keeps the ragdoll going ("relax", never "script")
-                    push(ped, tx * CONFIG.ride_spin - dx / il * 2, ty * CONFIG.ride_spin - dy / il * 2, up)
-                    rumble(700, 0.8)
-                else
-                    local il = math.max(d, 1)
-                    local ox, oy = dx / il, dy / il
-                    push(ped, ox * CONFIG.ride_fling + tx * 8, oy * CONFIG.ride_fling + ty * 8, 5)
-                    rumble(1500, 1)
-                    ride.on = false
-                    ride.safe = CONFIG.ride_safe_s
-                    ride.cool = CONFIG.ride_cooldown
-                    ride.clear = 0
-                    knocked()
-                    emit("knockdown", "flung out of the funnel")
-                end
-            end
-            return -- nothing else knocks you about during the ride
-        end
         if pd < storm.funnel * CONFIG.suction_range and can_knock() then
             if CONFIG.tornado_toss and CONFIG.tornado_lift and pd < storm.funnel * CONFIG.tornado_toss_core
-                and ride.cool <= 0 and ride.clear >= CONFIG.ride_clear_s and ride.safe <= 0 then
-                -- Picked up: the ride starts (one at a time; see CONFIG.ride_*).
-                ride.on, ride.t, ride.pulses, ride.next, ride.ped = true, 0, 0, 0, ped
-                ride_shield(ped, true)
+                and grab_me.cool <= 0 and grab_me.clear >= CONFIG.grab_clear_s then
+                -- Grabbed: thrown out of the side and away in one go (see CONFIG.grab_*).
+                local il = math.max(d, 1)
+                local ox, oy = dx / il, dy / il
+                grab_me.cool = CONFIG.grab_cooldown
                 knocked()
-                emit("knockdown", "picked up by the funnel")
+                knock_down(ped, tx, ty, true) -- "relax" ragdoll, never "script"
+                push(ped, ox * CONFIG.grab_out + tx * CONFIG.grab_spin, oy * CONFIG.grab_out + ty * CONFIG.grab_spin, CONFIG.grab_up)
+                rumble(1500, 1)
+                emit("knockdown", "grabbed and thrown by the funnel")
             elseif pd < storm.funnel or rand() < dt * 0.15 then
                 -- In the funnel: over you go. Outside it the suction trips you now and then.
                 knocked()
@@ -671,11 +613,10 @@ local function tick(dt: number)
         end
     end
 
-    ride_tick(dt)
+    grab_tick(dt)
     local I = if storm.active then storm.intensity else 0
     if I <= 0.02 then
-        ride_stop("the storm is gone")
-        ride.clear = 99
+        grab_me.clear = 99
         set_shake(0)
         gust_left = 0
         if foot_slowed then
@@ -836,9 +777,6 @@ vise.on_unload(function(reason: string)
     end
     if shaking then
         pcall(N, "CAMERA::STOP_GAMEPLAY_CAM_SHAKING", "b->", true)
-    end
-    if ride.shielded then
-        ride_shield(ride.ped, false)
     end
     if foot_slowed then
         local okp0, p0 = pcall(N, "PLAYER::PLAYER_PED_ID", "->h")
