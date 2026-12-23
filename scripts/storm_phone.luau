@@ -11,8 +11,8 @@
 -- (bagelshootingvertigo) and Palmshift (Piixell); phone-kit by dazacode (MIT OR
 -- Apache-2.0, github.com/dazacode/phone-kit) showed it in Luau. This is our own code.
 --
--- Pages: LIVE, STORM, SETTINGS, CONTRACTS (left / right). Up / down picks a row, A or Enter runs it,
--- B, Backspace or Esc closes the app. Rows send "storm_chaser:cmd" (storm_chaser.luau), the
+-- A folder of apps: LIVE, STORM, CONTRACTS, AFTERMATH, SETTINGS (left / right between them).
+-- Up / down picks a row, A or Enter runs it, B or Backspace closes the app. Rows send "storm_chaser:cmd" (storm_chaser.luau), the
 -- same commands as the VISE Menu page, and the pages follow "storm_chaser:state".
 
 local D = require("ui_kit_draw")
@@ -44,14 +44,14 @@ local BLOCK = {
     0xD596CFB0, 0x771D6E13, 0x7C0162C0, 0x4CF871D0,
 }
 
--- Buttons: pad names, then Windows key codes (arrows, Enter, Backspace, Esc).
+-- Buttons: pad names, then VISE key names (arrows, Enter, Backspace: letter keys also move the player).
 local KEYS = {
-    up = { { "DPAD_UP" }, { 0x26 } },
-    down = { { "DPAD_DOWN" }, { 0x28 } },
-    left = { { "DPAD_LEFT", "LB" }, { 0x25 } },
-    right = { { "DPAD_RIGHT", "RB" }, { 0x27 } },
-    accept = { { "A", "CROSS" }, { 0x0D } },
-    back = { { "B", "CIRCLE" }, { 0x08, 0x1B } },
+    up = { { "DPAD_UP" }, { "UP" } },
+    down = { { "DPAD_DOWN" }, { "DOWN" } },
+    left = { { "DPAD_LEFT", "LB" }, { "LEFT" } },
+    right = { { "DPAD_RIGHT", "RB" }, { "RIGHT" } },
+    accept = { { "A", "CROSS" }, { "RETURN" } },
+    back = { { "B", "CIRCLE" }, { "BACK" } },
 }
 local REPEAT_DELAY, REPEAT_EVERY = 0.35, 0.08
 -- The game's own menu buttons (game menu, script pad, frontend families), the same ones
@@ -609,7 +609,7 @@ local function pressed(name: string, dt: number): boolean
         local ok, yes = pcall(vise.input.just_pressed, k)
         if ok and yes == true then
             fresh = true
-            said("key codes")
+            said("the keyboard")
         end
     end
     -- The keyboard can also reach us as the virtual pad: one press within 0.12 s counts once.

@@ -404,6 +404,7 @@ for _, k in ipairs({
     "A open    B close",
     "A select    B close    < > apps",
     "All apps",
+    "An aftermath job couldn't be reached - dropped",
 }) do
     T[k] = k
 end

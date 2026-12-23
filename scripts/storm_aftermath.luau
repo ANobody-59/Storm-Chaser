@@ -25,6 +25,7 @@
 
 local GameUI = require("game_ui")
 local Lang = require("storm_lang")
+local okH, Helpers = pcall(require, "vise_helpers") -- VISE's lib: model_hash64 for the fallback models
 Lang.init()
 local t = Lang.t
 
@@ -208,6 +209,43 @@ local function on_screen(x: number, y: number, z: number): boolean
     return fx >= -0.05 and fx <= 1.05 and fy >= -0.05 and fy <= 1.05
 end
 
+-- Where jobs may not go: prisons, airports, military sites and refineries (boxes around
+-- VISE's own place coordinates, plugins/vise-menu/src/world_poi_catalog.hpp, padded by
+-- `pad` m; GTA VI 1.0.2.1 has no ZONE:: natives), and water (the game's water height test).
+local NO_GO = {
+    { name = "Leonida State Prison", x0 = -5346, x1 = -5002, y0 = 1446, y1 = 1866, pad = 200 },
+    { name = "Dept. Of Corrections", x0 = -2775, x1 = -2775, y0 = -2902, y1 = -2902, pad = 650 },
+    { name = "VCIA", x0 = -2707, x1 = -1685, y0 = -872, y1 = 150, pad = 150 },
+    { name = "H J Edwards Airport", x0 = -5919, x1 = -5894, y0 = -2456, y1 = -2384, pad = 450 },
+    { name = "Maroon Key Air Force Station", x0 = -4473, x1 = -4473, y0 = -6928, y1 = -6928, pad = 600 },
+    { name = "M. Station Radar Base", x0 = -4932, x1 = -4932, y0 = -2544, y1 = -2544, pad = 300 },
+    { name = "A. C. Refinery", x0 = -2995, x1 = -2995, y0 = 3408, y1 = 3408, pad = 350 },
+    { name = "Xero Draper Refinery", x0 = -7502, x1 = -7502, y0 = 5390, y1 = 5390, pad = 350 },
+}
+local water_buf = buffer.create(4)
+local water_works = true
+local function in_water(x: number, y: number): boolean
+    if not water_works then
+        return false
+    end
+    local ok, r = pcall(N, "WATER::GET_WATER_HEIGHT", "v3,buf->b", x, y, 150.0, water_buf)
+    if not ok then
+        water_works = false
+        vise.log(TAG .. "water test unavailable: jobs may land in water")
+        return false
+    end
+    return r == true
+end
+-- Why a spot can't hold a job ("water" or the place's name), or nil if it's fine.
+local function no_go(x: number, y: number): string?
+    for _, z in NO_GO do
+        if x >= z.x0 - z.pad and x <= z.x1 + z.pad and y >= z.y0 - z.pad and y <= z.y1 + z.pad then
+            return z.name
+        end
+    end
+    return if in_water(x, y) then "water" else nil
+end
+
 -- Closest road node to a point: x, y, z, heading (radians, 0 = +y). nil if none.
 local node_pos, node_head = buffer.create(16), buffer.create(16)
 local function road_node(x: number, y: number, z: number): (number?, number, number, number)
@@ -311,6 +349,25 @@ local function is_law(h: string): boolean
     return false
 end
 
+-- Civilian models seen near you (kept between storms: right after a storm the streets are
+-- often empty), newest last, at most 8. Fallbacks: the civilian models VISE's examples use.
+local seen_models: { string } = {}
+local FALLBACK_NAMES = { "a_m_y_beach_01", "a_f_y_beach_01", "a_m_m_business_01", "a_m_y_skater_01" }
+local fallback_models: { string }? = nil
+local function remember_model(m: string)
+    local up = string.upper(m)
+    for i, x in seen_models do
+        if x == up then
+            table.remove(seen_models, i)
+            break
+        end
+    end
+    table.insert(seen_models, up)
+    if #seen_models > 8 then
+        table.remove(seen_models, 1)
+    end
+end
+
 -- An ambient-looking model: a civilian's near you (never your own model).
 local function pick_model(me: string): string?
     local okpm, pm = pcall(N, "ENTITY::GET_ENTITY_MODEL", "h->u64", me)
@@ -331,10 +388,39 @@ local function pick_model(me: string): string?
             end
         end
     end
-    if #found == 0 then
+    for _, m in found do
+        remember_model(m)
+    end
+    if #found > 0 then
+        return found[math.random(1, #found)]
+    end
+    -- nobody around: a civilian model seen earlier, then VISE's example civilians
+    local pool: { string } = {}
+    for _, m in seen_models do
+        if m ~= mine then
+            table.insert(pool, m)
+        end
+    end
+    if #pool == 0 then
+        if fallback_models == nil then
+            local list: { string } = {}
+            if okH and type(Helpers) == "table" and type((Helpers :: any).model_hash64) == "function" then
+                for _, name in FALLBACK_NAMES do
+                    local okh, h = pcall((Helpers :: any).model_hash64, name)
+                    if okh and type(h) == "string" and is_ped_model(h) then
+                        table.insert(list, h)
+                    end
+                end
+            end
+            fallback_models = list
+            vise.log(TAG .. string.format("fallback civilian models usable: %d of %d", #list, #FALLBACK_NAMES))
+        end
+        pool = fallback_models :: { string }
+    end
+    if #pool == 0 then
         return nil
     end
-    return found[math.random(1, #found)]
+    return pool[math.random(1, #pool)]
 end
 
 local ped_out = buffer.create(16)
@@ -585,7 +671,7 @@ local function create_jobs(path: { any }, px: number, py: number, pz: number)
         x += (math.random() - 0.5) * 200
         y += (math.random() - 0.5) * 200
         d = flat(x, y, px, py)
-        if d >= CONFIG.reach_min_m then
+        if d >= CONFIG.reach_min_m and no_go(x, y) == nil then
             table.insert(cands, { x = x, y = y, z = if p.z ~= 0 then p.z else pz })
         end
     end
@@ -593,7 +679,10 @@ local function create_jobs(path: { any }, px: number, py: number, pz: number)
     for _ = 1, 6 do
         local a = math.random() * math.pi * 2
         local d = CONFIG.reach_min_m + math.random() * (CONFIG.reach_max_m * 0.6 - CONFIG.reach_min_m)
-        table.insert(cands, { x = px + math.cos(a) * d, y = py + math.sin(a) * d, z = pz, spare = true })
+        local sx, sy = px + math.cos(a) * d, py + math.sin(a) * d
+        if no_go(sx, sy) == nil then
+            table.insert(cands, { x = sx, y = sy, z = pz, spare = true })
+        end
     end
     for i = #cands, 2, -1 do
         local k = math.random(1, i)
@@ -647,15 +736,34 @@ local function snap(j: any, px: number, py: number)
         return
     end
     j.snapped = true
+    -- the nearest road, unless it's in a no-go place (a prison's inner roads, a runway...):
+    -- then try roads around the spot, and give the job up if none will do
     local nx, ny, nz, nh = road_node(j.x, j.y, j.z)
+    if nx ~= nil and no_go(nx :: number, ny) ~= nil then
+        nx = nil
+        for k = 0, 7 do
+            local a = k * math.pi / 4
+            local cx, cy, cz, ch = road_node(j.x + math.cos(a) * 250, j.y + math.sin(a) * 250, j.z)
+            if cx ~= nil and no_go(cx :: number, cy) == nil then
+                nx, ny, nz, nh = cx, cy, cz, ch
+                break
+            end
+        end
+    end
     if nx == nil then
+        local why = no_go(j.x, j.y)
+        if why ~= nil then
+            vise.log(string.format(TAG .. "[%d] spot is in %s and no road nearby is clear: job dropped", j.id, why))
+            note(t("An aftermath job couldn't be reached - dropped"))
+            end_job(j, "unreachable spot (" .. why .. ")")
+        end
         return
     end
     if j.kind == "stranded" then
         -- on the roadside, 4.5 m right of the road centre
-        nx, ny = nx + math.cos(nh) * 4.5, ny + math.sin(nh) * 4.5
+        nx, ny = (nx :: number) + math.cos(nh) * 4.5, ny + math.sin(nh) * 4.5
     end
-    j.x, j.y, j.z = nx, ny, nz
+    j.x, j.y, j.z = nx :: number, ny, nz
     move_blip(j.blip, j.x, j.y, j.z)
 end
 
@@ -714,7 +822,14 @@ function PH.open(j: any, dt: number, me: string, px: number, py: number, pz: num
         return
     end
     j.retry -= dt
-    if j.retry > 0 or vise.native.resolve("VISE::_CREATE_PED") == nil then
+    if j.retry > 0 then
+        return
+    end
+    if vise.native.resolve("VISE::_CREATE_PED") == nil then
+        if not j.said_no_create then
+            j.said_no_create = true
+            vise.log(TAG .. "VISE::_CREATE_PED isn't available in this VISE: stranded people can't appear")
+        end
         return
     end
     local d = flat(j.x, j.y, px, py)
@@ -726,6 +841,10 @@ function PH.open(j: any, dt: number, me: string, px: number, py: number, pz: num
     end
     local m = pick_model(me)
     if m == nil then
+        if not j.said_no_model then
+            j.said_no_model = true
+            vise.log(string.format(TAG .. "[%d] stranded: no civilian model to use yet (nobody near you, no fallback)", j.id))
+        end
         j.retry = 3
         return
     end
@@ -964,7 +1083,7 @@ end
 -- The tick
 -- ---------------------------------------------------------------------------
 
-local pub_t, walk_t = 0.0, 0.0
+local pub_t, walk_t, seen_t = 0.0, 0.0, 2.0
 vise.on_tick(function(dt: number)
     pcall(GameUI.update)
     if not vise.native.available() then
@@ -981,6 +1100,12 @@ vise.on_tick(function(dt: number)
     end
     if me == nil then
         return
+    end
+    -- every 5 s, note the civilian models around you (for stranded people after a storm)
+    seen_t -= dt
+    if seen_t <= 0 then
+        seen_t = 5
+        pcall(pick_model, me)
     end
     if flags.ended then
         flags.ended = false
@@ -1012,7 +1137,7 @@ vise.on_tick(function(dt: number)
                 end_job(j, "ran out of time")
             else
                 snap(j, px, py)
-                local f = PH[j.phase]
+                local f = if j.done then nil else PH[j.phase] -- snap() may have dropped it
                 if f ~= nil then
                     local ok, err = pcall(f, j, dt, me :: string, px, py, pz)
                     if not ok then

@@ -404,6 +404,7 @@ local T: { [string]: string } = {
     ["A open    B close"] = "A abrir    B fechar",
     ["A select    B close    < > apps"] = "A escolher    B fechar    < > apps",
     ["All apps"] = "Todos os apps",
+    ["An aftermath job couldn't be reached - dropped"] = "Não deu para chegar a um trabalho pós-tempestade: cancelado",
 }
 
 return T
