@@ -103,6 +103,13 @@ end)
 local function contract_cmd(name: string, i: number?)
     pcall(vise.events.emit, "storm_contracts:cmd", { cmd = name, i = i })
 end
+-- Aftermath jobs (storm_aftermath.luau), ~1 Hz.
+local after: { any } = {}
+vise.events.on("storm_aftermath:jobs", function(p: any)
+    if type(p) == "table" and type(p.jobs) == "table" then
+        after = p.jobs
+    end
+end)
 local gear = { on = false, busy = false }
 vise.events.on("storm_gear:state", function(p: any)
     if type(p) == "table" then
@@ -117,10 +124,11 @@ local app = {
     open = false, opened_at = 0.0, closing = false, block_until = 0.0,
     page = 1, sel = 1, last_press = {} :: { [string]: number }, held = {} :: { [string]: number },
     flash = 0.0, flash_text = "", phone_state = nil :: number?,
+    home_sel = 1, -- page 0 is the folder: a grid of the apps
 }
 local rt: any = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
 
-local PAGES = { "LIVE", "STORM", "SETTINGS", "CONTRACTS" }
+local PAGES = { "LIVE", "STORM", "CONTRACTS", "AFTERMATH", "SETTINGS" }
 
 local function onoff(v: any): string
     return t(if v == true then "ON" else "OFF")
@@ -139,16 +147,16 @@ local FILTER_NAMES: { [string]: string } = { strict = "STRICT", slurs = "SLURS O
 
 type Row = { label: string, value: string?, act: () -> (), closes: boolean? }
 
-local function rows_for(page: number): { Row }
+local function rows_for(page: string): { Row }
     local r: { Row } = {}
-    if page == 1 then
+    if page == "LIVE" then
         table.insert(r, { label = t(if st.live then "End stream" else "Go live on Snapmatic"), act = function() cmd("toggle_stream") end })
         table.insert(r, { label = t("CHASER GEAR"), value = if gear.busy then "..." else onoff(gear.on),
             act = function() pcall(vise.events.emit, "storm_chaser:gear", { action = "toggle" }) end })
         table.insert(r, { label = t("Snapmatic LIVE overlay"), value = onoff(st.hud), act = function() cmd("toggle_hud") end })
         table.insert(r, { label = t("Twitch chat"), value = onoff(st.twitch), act = function() cmd("toggle_twitch") end })
         table.insert(r, { label = t("Twitch chat filter"), value = t(FILTER_NAMES[tostring(st.filter)] or "STRICT"), act = function() cmd("cycle_filter") end })
-    elseif page == 2 then
+    elseif page == "STORM" then
         if st.career == true then
             if st.storm_on or st.active then
                 table.insert(r, { label = t("End storm"), act = function() cmd("end_storm") end })
@@ -167,7 +175,7 @@ local function rows_for(page: number): { Row }
             table.insert(r, { label = t("Photo: still hurricane"), act = function() cmd("photo_storm") end })
             table.insert(r, { label = t("Photo: still tornado"), act = function() cmd("photo_tornado") end })
         end
-    elseif page == 4 then
+    elseif page == "CONTRACTS" then
         -- CONTRACTS: the active job (abandon), then Weazel News' offers (accept).
         if st.career ~= true then
             table.insert(r, { label = t("Turn on career mode"), act = function() cmd("toggle_career") end })
@@ -180,6 +188,16 @@ local function rows_for(page: number): { Row }
                 local idx = i
                 table.insert(r, { label = tostring(o.short or ""), value = money(o.pay), act = function() contract_cmd("accept", idx) end })
             end
+        end
+    elseif page == "AFTERMATH" then
+        for _, j in after do
+            local d = tonumber(j.dist) or 0
+            local dist = if d >= 1000 then string.format("%.1f km", d / 1000) else string.format("%d m", math.floor(d))
+            local kind = t(if j.kind == "stranded" then "Stranded" else "Supplies")
+            local where = if j.phase == "ride" or j.phase == "drop" then t("Shelter") else dist
+            local id = j.id
+            table.insert(r, { label = kind .. "  " .. where, value = money(j.pay),
+                act = function() pcall(vise.events.emit, "storm_aftermath:cmd", { cmd = "waypoint", id = id }) end })
         end
     else
         table.insert(r, { label = t("Career mode"), value = onoff(st.career), act = function() cmd("toggle_career") end })
@@ -209,16 +227,16 @@ local function career(): string
     return t("Career: %s earned, %s storms", money(st.earned), tostring(math.floor(tonumber(st.storms_chased) or 0)))
 end
 
-local function card_lines(page: number): { { string } }
+local function card_lines(page: string): { { string } }
     -- { text, style } style: "big" | "head" | "" (body) | "dim"
-    if page == 1 then
+    if page == "LIVE" then
         if st.live then
             return { { string.format("%d", math.floor(tonumber(st.viewers) or 0)), "big" }, { t("watching"), "dim" },
                 { t("FOOTAGE") .. "  " .. money(st.footage), "" }, { career(), "dim" } }
         end
         return { { t("OFFLINE"), "head" }, { t("Viewers and tips while you film"), "dim" },
             { t("FOOTAGE") .. "  " .. money(st.footage), "" }, { career(), "dim" } }
-    elseif page == 2 then
+    elseif page == "STORM" then
         if st.active then
             local d = tonumber(st.dist) or 0
             local dist = if d >= 1000 then string.format("%.1f km", d / 1000) else string.format("%d m", math.floor(d))
@@ -228,7 +246,7 @@ local function card_lines(page: number): { { string } }
                 { t("%d:%02d left", math.floor(left / 60), math.floor(left % 60)), "dim" } }
         end
         return { { t("NO ACTIVE STORMS"), "head" }, { career(), "dim" } }
-    elseif page == 4 then
+    elseif page == "CONTRACTS" then
         if con == nil then
             return { { t("CONTRACTS"), "head" }, { t("Needs storm_contracts.luau"), "dim" } }
         end
@@ -247,7 +265,68 @@ local function card_lines(page: number): { { string } }
         local pick = if offers > 0 then t("Pick a Weazel News job below") else t("No jobs right now - new ones after the next storm")
         return { head, { pick, "" }, { nxt, "dim" } }
     end
+    if page == "AFTERMATH" then
+        if #after == 0 then
+            return { { t("NO AFTERMATH JOBS"), "head" }, { t("Jobs appear when a storm ends"), "dim" } }
+        end
+        return { { t("%d jobs near the storm's path", #after), "head" }, { t("Pick a job to set a waypoint"), "dim" } }
+    end
     return { { t("SETTINGS"), "head" }, { Lang.name(Lang.get()), "dim" } }
+end
+
+-- The folder: one icon per app, 3 across. Each icon is drawn from rectangles (no pictures).
+local ICON_COLORS: { [string]: { number } } = {
+    LIVE = { 230, 30, 50, 1 }, STORM = { 40, 110, 220, 1 }, CONTRACTS = { 235, 170, 20, 1 },
+    AFTERMATH = { 30, 160, 90, 1 }, SETTINGS = { 90, 90, 104, 1 },
+}
+local function draw_glyph(name: string, x: number, y: number, s: number)
+    local w = { 255, 255, 255, 1 }
+    local c = x + s / 2
+    if name == "LIVE" then -- a record dot in a ring
+        D.round_rect(c - s * 0.26, y + s * 0.24, s * 0.52, s * 0.52, s * 0.26, w)
+        D.round_rect(c - s * 0.16, y + s * 0.34, s * 0.32, s * 0.32, s * 0.16, ICON_COLORS.LIVE)
+        D.round_rect(c - s * 0.1, y + s * 0.4, s * 0.2, s * 0.2, s * 0.1, w)
+    elseif name == "STORM" then -- a funnel: bars narrowing downwards
+        local widths = { 0.62, 0.48, 0.36, 0.24, 0.14 }
+        for i, f in widths do
+            D.round_rect(c - s * f / 2 + (if i % 2 == 0 then s * 0.04 else 0), y + s * (0.16 + (i - 1) * 0.14), s * f, s * 0.08, s * 0.04, w)
+        end
+    elseif name == "CONTRACTS" then -- a clipboard with lines
+        D.round_rect(c - s * 0.24, y + s * 0.18, s * 0.48, s * 0.64, s * 0.06, w)
+        D.rect(c - s * 0.1, y + s * 0.14, s * 0.2, s * 0.08, ICON_COLORS.CONTRACTS)
+        for i = 0, 2 do
+            D.rect(c - s * 0.15, y + s * (0.34 + i * 0.13), s * 0.3, s * 0.05, ICON_COLORS.CONTRACTS)
+        end
+    elseif name == "AFTERMATH" then -- a first-aid cross
+        D.rect(c - s * 0.09, y + s * 0.2, s * 0.18, s * 0.6, w)
+        D.rect(c - s * 0.3, y + s * 0.41, s * 0.6, s * 0.18, w)
+    else -- SETTINGS: three sliders
+        for i = 0, 2 do
+            local ly = y + s * (0.28 + i * 0.22)
+            D.rect(c - s * 0.3, ly, s * 0.6, s * 0.05, w)
+            local kx = c + s * (if i == 1 then 0.12 else -0.14)
+            D.round_rect(kx - s * 0.06, ly - s * 0.045, s * 0.12, s * 0.14, s * 0.06, w)
+        end
+    end
+end
+
+local function draw_home(W: number, H: number)
+    local cols, size, gapx = 3, 150, 0
+    gapx = (W - 2 * 42 - cols * size) / (cols - 1)
+    for i, name in PAGES do
+        local col, row = (i - 1) % cols, (i - 1) // cols
+        local x = 42 + col * (size + gapx)
+        local y = 170 + row * 250
+        local on = i == app.home_sel
+        if on then
+            D.round_rect(x - 10, y - 10, size + 20, size + 20, 42, HOT)
+        end
+        D.round_rect(x, y, size, size, 36, ICON_COLORS[name] or CARD)
+        draw_glyph(name, x, y, size)
+        local label_color = if on then TEXT else DIM
+        D.text(t(name), x + size / 2, y + size + 18, { size = 24, face = "condensed", align = "center", color = label_color, max_width = size + 30 })
+    end
+    D.text(t("A open    B close"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
 end
 
 local function draw_app()
@@ -261,21 +340,21 @@ local function draw_app()
         D.round_rect(W - 150, 52, 114, 44, 22, LIVE_RED)
         D.text("LIVE", W - 93, 59, { size = 28, face = "bold", align = "center", color = TEXT })
     end
-    -- tabs
-    local tw = (W - 48) / #PAGES
-    for i, name in PAGES do
-        local cx = 24 + (i - 0.5) * tw
-        local on = i == app.page
-        local tab_color = if on then TEXT else DIM
-        D.text(t(name), cx, 132, { size = 30, face = "condensed", align = "center", color = tab_color, max_width = tw - 8 })
-        if on then
-            D.rect(cx - 40, 172, 80, 5, HOT)
-        end
+    if app.page == 0 then
+        draw_home(W, H)
+        return
     end
+    -- this app's name, with the next and previous apps either side (left / right)
+    local pname = PAGES[app.page]
+    local n = #PAGES
+    D.text("<  " .. t(PAGES[(app.page - 2) % n + 1]), 36, 136, { size = 22, face = "condensed", color = DIM, max_width = 160 })
+    D.text(t(PAGES[app.page % n + 1]) .. "  >", W - 36, 136, { size = 22, face = "condensed", align = "right", color = DIM, max_width = 160 })
+    D.text(t(pname), W / 2, 124, { size = 36, face = "condensed", align = "center", color = TEXT, max_width = W - 360 })
+    D.rect(W / 2 - 40, 172, 80, 5, HOT)
     -- card
     D.round_rect(24, 200, W - 48, 210, 24, CARD)
     local y = 222
-    for _, l in card_lines(app.page) do
+    for _, l in card_lines(pname) do
         local style = l[2]
         if style == "big" then
             D.text(l[1], 52, y, { size = 76, face = "condensed", color = TEXT })
@@ -293,7 +372,7 @@ local function draw_app()
         end
     end
     -- the active contract's progress bar, under the card's text
-    if app.page == 4 and con ~= nil and con.active ~= nil then
+    if pname == "CONTRACTS" and con ~= nil and con.active ~= nil then
         local frac = math.clamp(tonumber(con.active.frac) or 0, 0, 1)
         D.round_rect(52, 390, W - 104, 10, 5, ROW)
         if frac > 0 then
@@ -301,7 +380,7 @@ local function draw_app()
         end
     end
     -- rows
-    local rows = rows_for(app.page)
+    local rows = rows_for(pname)
     if app.sel > #rows then
         app.sel = #rows
     end
@@ -328,7 +407,7 @@ local function draw_app()
     if app.flash > clock() then
         D.text(app.flash_text, W / 2, H - 92, { size = 24, align = "center", color = TEXT, max_width = W - 48 })
     end
-    D.text(t("A select    B close    < > pages"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
+    D.text(t("A select    B back    < > apps"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
 end
 
 -- ---- the handset's screen (after phone-kit's runtime) ----------------------------------------
@@ -455,7 +534,7 @@ local function open()
         return
     end
     app.open, app.closing, app.opened_at = true, false, clock()
-    app.sel = 1
+    app.page, app.sel = 0, 1 -- opens on the folder
     table.clear(app.held)
     cmd("status")
     local function q(f: string): string
@@ -560,9 +639,32 @@ local function pressed(name: string, dt: number): boolean
 end
 
 local function handle_input(dt: number)
-    local rows = rows_for(app.page)
+    if app.page == 0 then
+        -- the folder: pick an app (3 across), A opens it, B closes Chaser HQ
+        local n = #PAGES
+        if pressed("back", dt) then
+            close("B")
+            return
+        end
+        if pressed("left", dt) then
+            app.home_sel = (app.home_sel - 2) % n + 1
+        elseif pressed("right", dt) then
+            app.home_sel = app.home_sel % n + 1
+        end
+        if pressed("up", dt) then
+            app.home_sel = if app.home_sel > 3 then app.home_sel - 3 else math.min(n, app.home_sel + 3)
+        elseif pressed("down", dt) then
+            app.home_sel = if app.home_sel + 3 <= n then app.home_sel + 3 elseif app.home_sel > 3 then app.home_sel - 3 else app.home_sel
+        end
+        if pressed("accept", dt) then
+            app.page, app.sel = app.home_sel, 1
+        end
+        return
+    end
+    local rows = rows_for(PAGES[app.page])
     if pressed("back", dt) then
-        close("B")
+        app.home_sel = app.page -- back to the folder, on the app just left
+        app.page = 0
         return
     end
     if pressed("left", dt) then

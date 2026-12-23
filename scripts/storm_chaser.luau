@@ -2091,6 +2091,12 @@ pcall(vise.events.on, "storm_chaser:cmd", function(p: any)
         hint(tostring(p.title or ""), tostring(p.body or ""), 6)
     elseif cmd == "toggle_stream" then
         if stream.live then end_stream() else go_live() end
+    elseif cmd == "goodwill" then
+        -- storm_aftermath.luau: an aftermath job done while live
+        if stream.live then
+            stream.viewers += math.clamp(tonumber(p.viewers) or 0, 0, 2000)
+            say(storm_opts.lang.t("respect for helping people after the storm"), "hype")
+        end
     elseif cmd == "call_vehicle" then
         pending_truck = true
     elseif cmd == "open_hq" then

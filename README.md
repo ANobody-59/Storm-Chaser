@@ -95,6 +95,7 @@ Delete these from your VISE folder:
   `storm_delivery.luau`, `storm_panic.luau`, `storm_radar.luau`,
   `storm_sirens.luau`, `storm_gear.luau`, `storm_menu.luau`, `storm_pose.luau`,
   `storm_phone.luau`, `storm_contracts.luau`
+  `storm_phone.luau`, `storm_aftermath.luau`
 - `scripts\storm_chaser_icon.png` and `scripts\storm_chaser_app_icon.png`
 - `scripts\storm_chaser_assets\` (the whole folder)
 - `scripts\lib\storm_chat.luau`, `storm_chat_tornado.luau`, `storm_twitch.luau`,
