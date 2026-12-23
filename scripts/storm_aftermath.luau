@@ -515,7 +515,8 @@ local function money(n: number): string
     return "$" .. out
 end
 
--- Custom map icons for the two jobs (vise.gameui.map, as storm_chaser.luau's storm icon):
+-- Custom map icons for the two jobs (vise.gameui.map, as storm_chaser.luau's storm icon).
+-- The pictures are opaque (colour baked in): the map draws transparency as white.
 -- a waving person on orange for stranded people, a supply crate on green for supply drops.
 -- Until they're ready (or if this VISE has no custom icons) the markers are plain colours.
 local ICONS: { [string]: any } = {
@@ -543,10 +544,10 @@ local function icons_tick(dt: number)
     local all = true
     for kind, ic in ICONS do
         if ic.style == nil then
-            local _, sp = pcall(m.sprite_add, "storm_aftermath_" .. kind, { image = ic.image, shape = "circle", fit = "cover", ground = ic.ground })
+            local _, sp = pcall(m.sprite_add, "storm_aftermath_" .. kind .. "_v2", { image = ic.image, shape = "circle", fit = "cover", ground = ic.ground })
             local st2: any = nil
             if type(sp) == "number" and sp ~= 0 then
-                _, st2 = pcall(m.style_add, "storm_aftermath_" .. kind .. "_style",
+                _, st2 = pcall(m.style_add, "storm_aftermath_" .. kind .. "_style_v2",
                     { parent = vise.joaat("blip_style_objective"), sprite = sp, sprite_color = 0xFFFFFF })
             end
             if type(st2) == "number" and st2 ~= 0 then
