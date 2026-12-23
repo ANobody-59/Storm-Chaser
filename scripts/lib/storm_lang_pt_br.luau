@@ -402,7 +402,8 @@ local T: { [string]: string } = {
     ["Pick a job to set a waypoint"] = "Escolha um trabalho para marcar destino",
     ["respect for helping people after the storm"] = "respeito por ajudar o povo depois da tempestade",
     ["A open    B close"] = "A abrir    B fechar",
-    ["A select    B back    < > apps"] = "A escolher    B voltar    < > apps",
+    ["A select    B close    < > apps"] = "A escolher    B fechar    < > apps",
+    ["All apps"] = "Todos os apps",
 }
 
 return T

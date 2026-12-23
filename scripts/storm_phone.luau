@@ -36,6 +36,7 @@ local ICON = "storm_chaser_app_icon.png" -- round, with a see-through background
 -- switched-off action reads as not pressed, and that family is how most controllers and the
 -- keyboard reach scripts (Chaser HQ's panel and VISE's UI kit read it too). The script-pad and
 -- frontend families, the extras and the phone button stay off while the app is open.
+local PHONE_BUTTON = 0x4CF871D0
 local BLOCK = {
     0x0DC15ADD, 0x6319DB71, 0xB1DA5574, 0x05CA7C52,
     0x1AF81D9E, 0xA65EBAB4, 0x82A9B758, 0xDEB34313,
@@ -149,6 +150,10 @@ type Row = { label: string, value: string?, act: () -> (), closes: boolean? }
 
 local function rows_for(page: string): { Row }
     local r: { Row } = {}
+    table.insert(r, { label = "<  " .. t("All apps"), act = function()
+        app.home_sel = table.find(PAGES, page) or 1
+        app.page = 0
+    end })
     if page == "LIVE" then
         table.insert(r, { label = t(if st.live then "End stream" else "Go live on Snapmatic"), act = function() cmd("toggle_stream") end })
         table.insert(r, { label = t("CHASER GEAR"), value = if gear.busy then "..." else onoff(gear.on),
@@ -407,7 +412,7 @@ local function draw_app()
     if app.flash > clock() then
         D.text(app.flash_text, W / 2, H - 92, { size = 24, align = "center", color = TEXT, max_width = W - 48 })
     end
-    D.text(t("A select    B back    < > apps"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
+    D.text(t("A select    B close    < > apps"), W / 2, H - 50, { size = 22, align = "center", color = DIM, max_width = W - 48 })
 end
 
 -- ---- the handset's screen (after phone-kit's runtime) ----------------------------------------
@@ -440,7 +445,13 @@ local function give_back(): boolean
     if not rt.id then
         return true
     end
-    if rt.attached and valid(rt.entity) then
+    -- Never wait long: if the phone was put away (or swapped) under us, the screen to give back
+    -- may never come back. After 2 s our render target is freed anyway.
+    if rt.give_by == nil then
+        rt.give_by = clock() + 2
+    end
+    local late = clock() > rt.give_by
+    if rt.attached and valid(rt.entity) and not late then
         local now = screen_of(rt.entity)
         if not rt.restoring and (now == rt.id or now == rt.original or type(now) ~= "number" or now <= 0) then
             set_screen(rt.entity, rt.original)
@@ -455,11 +466,11 @@ local function give_back(): boolean
         rt.settle = clock() + SETTLE
         return false
     end
-    if clock() < rt.settle then
+    if clock() < rt.settle and not late then
         return false
     end
     call("GRAPHICS::_DEALLOCATE_RENDER_TARGET", "i32->", rt.id)
-    rt = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil }
+    rt = { id = nil, entity = nil, original = nil, attached = false, confirmed = false, draws = 0, restoring = false, settle = nil, give_by = nil }
     return true
 end
 
@@ -662,9 +673,10 @@ local function handle_input(dt: number)
         return
     end
     local rows = rows_for(PAGES[app.page])
+    -- B also reaches the phone under us and puts it away, so B closes Chaser HQ everywhere.
+    -- The "All apps" row (first in every app) goes back to the folder.
     if pressed("back", dt) then
-        app.home_sel = app.page -- back to the folder, on the app just left
-        app.page = 0
+        close("B")
         return
     end
     if pressed("left", dt) then
@@ -736,7 +748,9 @@ local function tick(dt: number)
     end
     if app.closing or clock() < app.block_until then
         for _, c in BLOCK do
-            call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+            if c ~= PHONE_BUTTON then -- never keep the phone from coming out again
+                call("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, c, false)
+            end
         end
     end
     if app.closing then

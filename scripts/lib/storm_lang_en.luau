@@ -402,7 +402,8 @@ for _, k in ipairs({
     "Pick a job to set a waypoint",
     "respect for helping people after the storm",
     "A open    B close",
-    "A select    B back    < > apps",
+    "A select    B close    < > apps",
+    "All apps",
 }) do
     T[k] = k
 end
